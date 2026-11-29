@@ -1,0 +1,33 @@
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8420,
+    "udpPort": 42069
+  },
+  "desktop": {
+    "toggleHotkey": "Alt+K",
+    "clickThroughHotkey": "Alt+L",
+    "ghostOpacity": 0.55,
+    "defaultWidth": 460,
+    "defaultHeight": 680
+  },
+  "flight": {
+    "defaultTheater": "Caucasus",
+    "defaultBingoLbs": 2500,
+    "autoAirborneLock": true,
+    "airborneAglMeters": 15,
+    "airborneTasMetersPerSec": 41
+  },
+  "tiles": {
+    "httpProxy": "",
+    "sources": {
+      "satellite": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      "topo": "https://a.tile.opentopomap.org/{z}/{x}/{y}.png",
+      "dark": "https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"
+    }
+  },
+  "library": {
+    "syncDcsKneeboard": true,
+    "dcsSavedGamesPath": ""
+  }
+}

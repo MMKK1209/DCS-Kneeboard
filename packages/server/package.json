@@ -1,0 +1,25 @@
+{
+  "name": "@dcs-efb/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "DCS EFB telemetry, offline tile cache and local document service",
+  "scripts": {
+    "predev": "npm run build --workspace=@dcs-efb/shared && npm run build",
+    "dev": "node dist/index.js",
+    "predev:sim": "npm run predev",
+    "dev:sim": "node dist/index.js --sim",
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run predev && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@dcs-efb/shared": "*",
+    "undici": "^6.29.1",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.9.3"
+  }
+}

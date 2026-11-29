@@ -1,0 +1,26 @@
+{
+  "name": "dcs-kneeboard-efb",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DCS World F-16C Electronic Flight Bag (EFB) — Offline-first Tactical Moving Map, SMS Stores & Document Library",
+  "workspaces": [
+    "packages/shared",
+    "packages/server",
+    "packages/web",
+    "packages/desktop"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=@dcs-efb/shared && npm run build --workspace=@dcs-efb/web && npm run build --workspace=@dcs-efb/desktop",
+    "build:all": "npm run build --workspace=@dcs-efb/shared && npm run build --workspace=@dcs-efb/server && npm run build --workspace=@dcs-efb/web && npm run build --workspace=@dcs-efb/desktop",
+    "test": "npm run test --workspace=@dcs-efb/shared",
+    "test:all": "npm run test --workspace=@dcs-efb/shared && npm run test --workspace=@dcs-efb/server",
+    "dev:web": "npm run dev --workspace=@dcs-efb/web",
+    "dev:server": "npm run dev --workspace=@dcs-efb/server",
+    "dev:sim": "npm run dev:sim --workspace=@dcs-efb/server",
+    "dev:desktop": "npm run dev --workspace=@dcs-efb/desktop",
+    "typecheck": "npm run typecheck --workspace=@dcs-efb/shared && npm run typecheck --workspace=@dcs-efb/web && npm run typecheck --workspace=@dcs-efb/desktop"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

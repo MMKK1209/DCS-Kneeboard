@@ -1,0 +1,15 @@
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+.vite/
+data/tile-cache/
+data/maps/*.pmtiles
+data/library/charts/*
+!data/library/charts/.gitkeep
+data/library/manuals/*
+!data/library/manuals/.gitkeep
+data/config.json
+*.log
+.DS_Store
+Thumbs.db
