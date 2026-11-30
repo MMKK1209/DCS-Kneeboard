@@ -3,8 +3,14 @@ import assert from 'node:assert/strict';
 import {
   BUILTIN_THEATERS,
   DEFAULT_AIRFIELD_HD_RINGS,
+  MAP_ABSOLUTE_MAX_ZOOM,
+  MAP_DEFAULT_MAX_ZOOM,
+  MAP_MIN_ZOOM_FLOOR,
   buildTheaterPackSummaries,
+  clampMapZoom,
   computeBra,
+  computeMapZoomBounds,
+  computeTheaterMinZoom,
   enumerateAirfieldHdTiles,
   enumerateTiles,
   estimateTileCount,
@@ -188,4 +194,112 @@ test('map pack helpers infer schemas, layers, theater matches, and active select
   assert.ok(caucasusHdTiles.length > 1000 && caucasusHdTiles.length < 10000);
   const sinaiHdTiles = enumerateAirfieldHdTiles(findTheaterById('Sinai').airfields, DEFAULT_AIRFIELD_HD_RINGS);
   assert.ok(sinaiHdTiles.length > 2000 && sinaiHdTiles.length < 20000);
+});
+
+test('computeMapZoomBounds enforces theater overview floor, offline pack coverage, and zoom-in cap', () => {
+  const caucasus = findTheaterById('Caucasus');
+  const sinai = findTheaterById('Sinai');
+
+  // Base HSD & online layers stay bounded to full-theater overview (Z5) through tactical close-up (Z16)
+  assert.deepEqual(
+    computeMapZoomBounds({ bbox: caucasus.bbox, defaultZoom: caucasus.defaultZoom, layerMode: 'hsd' }),
+    { minZoom: 5, maxZoom: MAP_DEFAULT_MAX_ZOOM }
+  );
+  assert.deepEqual(
+    computeMapZoomBounds({ bbox: sinai.bbox, defaultZoom: sinai.defaultZoom, layerMode: 'topo' }),
+    { minZoom: 5, maxZoom: MAP_DEFAULT_MAX_ZOOM }
+  );
+
+  // Offline raster Z6–Z11 pack (256px tiles): clean 1:1 display at mapZoom 5, zero blanking
+  const satPack = { minZoom: 6, maxZoom: 11, tileFormat: 'jpeg', schema: 'raster' };
+  const hdOverlay = { minZoom: 12, maxZoom: 15, tileFormat: 'jpeg', schema: 'raster' };
+  assert.deepEqual(
+    computeMapZoomBounds({
+      bbox: caucasus.bbox,
+      defaultZoom: caucasus.defaultZoom,
+      layerMode: 'satellite',
+      activePack: satPack,
+      overlayPacks: [hdOverlay]
+    }),
+    { minZoom: 5, maxZoom: 16 }
+  );
+
+  // Offline vector Z6–Z10 pack (512px tiles): MapLibre drops vector tiles below minZoom, so floor is Z6
+  const darkPack = { minZoom: 6, maxZoom: 10, tileFormat: 'mvt', schema: 'openmaptiles' };
+  assert.deepEqual(
+    computeMapZoomBounds({
+      bbox: sinai.bbox,
+      defaultZoom: sinai.defaultZoom,
+      layerMode: 'dark',
+      activePack: darkPack
+    }),
+    { minZoom: 6, maxZoom: MAP_DEFAULT_MAX_ZOOM }
+  );
+
+  // Global pack (minZoom 0) still respects theater overview floor; HSD ignores activePack
+  assert.deepEqual(
+    computeMapZoomBounds({
+      bbox: caucasus.bbox,
+      defaultZoom: caucasus.defaultZoom,
+      layerMode: 'dark',
+      activePack: { minZoom: 0, maxZoom: 14, tileFormat: 'mvt', schema: 'protomaps' }
+    }),
+    { minZoom: 5, maxZoom: MAP_DEFAULT_MAX_ZOOM }
+  );
+  assert.deepEqual(
+    computeMapZoomBounds({
+      bbox: caucasus.bbox,
+      defaultZoom: caucasus.defaultZoom,
+      layerMode: 'hsd',
+      activePack: { minZoom: 8, maxZoom: 14, tileFormat: 'mvt', schema: 'openmaptiles' }
+    }),
+    { minZoom: 5, maxZoom: MAP_DEFAULT_MAX_ZOOM }
+  );
+
+  // High-minZoom base packs raise minZoom appropriately, while HD overlays alone do not raise minZoom
+  assert.equal(
+    computeMapZoomBounds({
+      bbox: caucasus.bbox,
+      defaultZoom: caucasus.defaultZoom,
+      layerMode: 'satellite',
+      activePack: { minZoom: 8, maxZoom: 13, tileFormat: 'webp', schema: 'raster' }
+    }).minZoom,
+    7
+  );
+  assert.equal(
+    computeMapZoomBounds({
+      bbox: caucasus.bbox,
+      defaultZoom: caucasus.defaultZoom,
+      layerMode: 'satellite',
+      activePack: null,
+      overlayPacks: [hdOverlay]
+    }).minZoom,
+    5
+  );
+
+  // Ultra-HD overlays can unlock maxZoom up to MAP_ABSOLUTE_MAX_ZOOM (18), never beyond
+  assert.equal(
+    computeMapZoomBounds({
+      bbox: caucasus.bbox,
+      defaultZoom: caucasus.defaultZoom,
+      layerMode: 'satellite',
+      activePack: satPack,
+      overlayPacks: [{ minZoom: 14, maxZoom: 18, tileFormat: 'jpeg', schema: 'raster' }]
+    }).maxZoom,
+    MAP_ABSOLUTE_MAX_ZOOM
+  );
+
+  // Theater bbox scaling & invariant checks (always minZoom <= maxZoom)
+  assert.equal(computeTheaterMinZoom({ west: -180, south: -85, east: 180, north: 85 }), MAP_MIN_ZOOM_FLOOR);
+  assert.equal(computeTheaterMinZoom({ west: -118, south: 35, east: -113.5, north: 38.5 }, 8), 6);
+  const extremeBounds = computeMapZoomBounds({
+    bbox: caucasus.bbox,
+    layerMode: 'dark',
+    activePack: { minZoom: 19, maxZoom: 20, tileFormat: 'mvt', schema: 'openmaptiles' }
+  });
+  assert.ok(extremeBounds.minZoom <= extremeBounds.maxZoom);
+  assert.equal(clampMapZoom(3, { minZoom: 5, maxZoom: 16 }), 5);
+  assert.equal(clampMapZoom(20, { minZoom: 5, maxZoom: 16 }), 16);
+  assert.equal(clampMapZoom(8.5, { minZoom: 5, maxZoom: 16 }), 8.5);
+  assert.equal(clampMapZoom(Number.NaN, { minZoom: 5, maxZoom: 16 }), 5);
 });

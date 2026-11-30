@@ -3,7 +3,9 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Protocol } from 'pmtiles';
 import {
+  clampMapZoom,
   computeBra,
+  computeMapZoomBounds,
   formatDmsCoords,
   formatDurationMs,
   formatF16DedCoords,
@@ -14,6 +16,7 @@ import {
   type BoundingBox,
   type BullseyePoint,
   type DcsConnectionState,
+  type MapZoomBounds,
   type OfflineLockState,
   type OfflineMapPack,
   type OwnshipTelemetry,
@@ -77,6 +80,23 @@ function ensurePmtilesProtocol() {
   pmtilesRegistered = true;
 }
 
+const ZOOM_LIMIT_EPSILON = 0.01;
+
+function formatZoomLevel(zoom: number): string {
+  return `Z${Number.isInteger(zoom) ? zoom : zoom.toFixed(1)}`;
+}
+
+function applyMapZoomBounds(map: maplibregl.Map, bounds: MapZoomBounds) {
+  const { minZoom, maxZoom } = bounds;
+  if (minZoom > map.getMaxZoom()) {
+    if (map.getMaxZoom() !== maxZoom) map.setMaxZoom(maxZoom);
+    if (map.getMinZoom() !== minZoom) map.setMinZoom(minZoom);
+  } else {
+    if (map.getMinZoom() !== minZoom) map.setMinZoom(minZoom);
+    if (map.getMaxZoom() !== maxZoom) map.setMaxZoom(maxZoom);
+  }
+}
+
 function projectPoint(lat: number, lon: number, bearingDeg: number, distanceNm: number): [number, number] {
   const rad = Math.PI / 180;
   const angDist = distanceNm / 3440.065;
@@ -135,19 +155,64 @@ export function MovingMap({
   const userPickedLayerRef = useRef(false);
   const [followMode, setFollowMode] = useState<'north-up' | 'track-up' | 'free'>('north-up');
   const [showAirfields, setShowAirfields] = useState(true);
-  const [compactAirfields, setCompactAirfields] = useState(() => theater.defaultZoom < 9);
-  const [inspected, setInspected] = useState<InspectedPoint | null>(null);
-  const [dedCopyState, setDedCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
-  const dedInputRef = useRef<HTMLInputElement | null>(null);
-  const dedCopyTimerRef = useRef<number | null>(null);
-
   const activePack: OfflineMapPack | null =
     layerMode === 'hsd' ? null : (activePacksByLayer[layerMode] ?? null);
   const activeOverlays: OfflineMapPack[] =
     layerMode === 'hsd' ? [] : (activeOverlaysByLayer[layerMode] ?? []);
 
+  const activeOverlayKey = activeOverlays
+    .map((o) => `${o.id}|${o.url}|${o.minZoom}-${o.maxZoom}|${o.schema}|${o.tileFormat}`)
+    .join(',');
+  const activePackKey = `${
+    activePack
+      ? `${activePack.id}|${activePack.url}|${activePack.minZoom}-${activePack.maxZoom}|${activePack.schema}|${activePack.tileFormat}`
+      : 'none'
+  }::${activeOverlayKey}`;
+
+  const zoomBounds = useMemo(
+    () =>
+      computeMapZoomBounds({
+        bbox: theater.bbox,
+        defaultZoom: theater.defaultZoom,
+        layerMode,
+        activePack,
+        overlayPacks: activeOverlays
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      theater.bbox.west,
+      theater.bbox.south,
+      theater.bbox.east,
+      theater.bbox.north,
+      theater.defaultZoom,
+      layerMode,
+      activePackKey
+    ]
+  );
+
+  const [compactAirfields, setCompactAirfields] = useState(
+    () => clampMapZoom(theater.defaultZoom, zoomBounds) < 9
+  );
+  const [atMinZoom, setAtMinZoom] = useState(
+    () => clampMapZoom(theater.defaultZoom, zoomBounds) <= zoomBounds.minZoom + ZOOM_LIMIT_EPSILON
+  );
+  const [atMaxZoom, setAtMaxZoom] = useState(
+    () => clampMapZoom(theater.defaultZoom, zoomBounds) >= zoomBounds.maxZoom - ZOOM_LIMIT_EPSILON
+  );
+  const [inspected, setInspected] = useState<InspectedPoint | null>(null);
+  const [dedCopyState, setDedCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
+  const dedInputRef = useRef<HTMLInputElement | null>(null);
+  const dedCopyTimerRef = useRef<number | null>(null);
+
   const followModeRef = useRef(followMode);
   followModeRef.current = followMode;
+
+  const syncZoomUiState = (map: maplibregl.Map) => {
+    const zoom = map.getZoom();
+    setCompactAirfields(zoom < 9);
+    setAtMinZoom(zoom <= map.getMinZoom() + ZOOM_LIMIT_EPSILON);
+    setAtMaxZoom(zoom >= map.getMaxZoom() - ZOOM_LIMIT_EPSILON);
+  };
 
   // Auto-select an installed offline map pack when entering a theater if the user hasn't manually picked a layer
   useEffect(() => {
@@ -182,14 +247,16 @@ export function MovingMap({
       container: mapDivRef.current,
       style: buildMapStyle(layerMode, theater.bbox, activePack, activeOverlays),
       center: theater.center,
-      zoom: theater.defaultZoom,
+      zoom: clampMapZoom(theater.defaultZoom, zoomBounds),
+      minZoom: zoomBounds.minZoom,
+      maxZoom: zoomBounds.maxZoom,
       attributionControl: false
     });
     mapRef.current = map;
 
     const emitBounds = () => {
       const b = map.getBounds();
-      setCompactAirfields(map.getZoom() < 9);
+      syncZoomUiState(map);
       onViewportChange({
         west: b.getWest(),
         south: b.getSouth(),
@@ -198,9 +265,12 @@ export function MovingMap({
       });
     };
 
+    const handleZoom = () => syncZoomUiState(map);
+
     map.on('load', emitBounds);
     map.on('moveend', emitBounds);
-    map.on('zoomend', () => setCompactAirfields(map.getZoom() < 9));
+    map.on('zoom', handleZoom);
+    map.on('zoomend', handleZoom);
     map.on('dragstart', () => {
       if (followModeRef.current !== 'free') {
         setFollowMode('free');
@@ -255,12 +325,6 @@ export function MovingMap({
   }, []);
 
   // Switch style when layerMode / theater / active base or HD overlay packs change
-  const activeOverlayKey = activeOverlays
-    .map((o) => `${o.id}|${o.url}|${o.minZoom}-${o.maxZoom}|${o.schema}|${o.tileFormat}`)
-    .join(',');
-  const activePackKey = `${
-    activePack ? `${activePack.id}|${activePack.url}|${activePack.schema}|${activePack.tileFormat}` : 'none'
-  }::${activeOverlayKey}`;
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -268,12 +332,22 @@ export function MovingMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layerMode, theater.bbox, activePackKey]);
 
+  // Keep MapLibre minZoom / maxZoom bounds synced with the active theater, layer, and offline packs
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    applyMapZoomBounds(map, zoomBounds);
+    syncZoomUiState(map);
+  }, [zoomBounds]);
+
   // Recenter when switching theater (and allow auto-selecting that theater's offline pack)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.jumpTo({ center: theater.center, zoom: theater.defaultZoom, bearing: 0 });
-    setCompactAirfields(theater.defaultZoom < 9);
+    applyMapZoomBounds(map, zoomBounds);
+    const targetZoom = clampMapZoom(theater.defaultZoom, zoomBounds);
+    map.jumpTo({ center: theater.center, zoom: targetZoom, bearing: 0 });
+    syncZoomUiState(map);
     setInspected(null);
     userPickedLayerRef.current = false;
     const preferred =
@@ -635,8 +709,18 @@ export function MovingMap({
         <Button
           variant="outline"
           size="icon"
-          className="size-9 bg-background/88 backdrop-blur-md dark:bg-background/88 dark:hover:bg-accent/95"
-          title="放大"
+          disabled={atMaxZoom}
+          className="size-9 bg-background/88 backdrop-blur-md disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-background/88 dark:bg-background/88 dark:hover:bg-accent/95 dark:disabled:hover:bg-background/88"
+          aria-label={
+            atMaxZoom
+              ? `已达最大缩放（${formatZoomLevel(zoomBounds.maxZoom)}）`
+              : `放大（最大 ${formatZoomLevel(zoomBounds.maxZoom)}）`
+          }
+          title={
+            atMaxZoom
+              ? `已达最大缩放（${formatZoomLevel(zoomBounds.maxZoom)}）`
+              : `放大（最大 ${formatZoomLevel(zoomBounds.maxZoom)}）`
+          }
           onClick={() => mapRef.current?.zoomIn({ duration: 180 })}
         >
           <Plus className="size-4" />
@@ -644,8 +728,18 @@ export function MovingMap({
         <Button
           variant="outline"
           size="icon"
-          className="size-9 bg-background/88 backdrop-blur-md dark:bg-background/88 dark:hover:bg-accent/95"
-          title="缩小"
+          disabled={atMinZoom}
+          className="size-9 bg-background/88 backdrop-blur-md disabled:pointer-events-auto disabled:cursor-not-allowed disabled:hover:bg-background/88 dark:bg-background/88 dark:hover:bg-accent/95 dark:disabled:hover:bg-background/88"
+          aria-label={
+            atMinZoom
+              ? `已达最小缩放（${formatZoomLevel(zoomBounds.minZoom)}）`
+              : `缩小（最小 ${formatZoomLevel(zoomBounds.minZoom)}）`
+          }
+          title={
+            atMinZoom
+              ? `已达最小缩放（${formatZoomLevel(zoomBounds.minZoom)}）`
+              : `缩小（最小 ${formatZoomLevel(zoomBounds.minZoom)}）`
+          }
           onClick={() => mapRef.current?.zoomOut({ duration: 180 })}
         >
           <Minus className="size-4" />
