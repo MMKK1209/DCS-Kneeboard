@@ -8,7 +8,6 @@ import {
   Unlock
 } from 'lucide-react';
 
-export type ChassisMode = 'rugged' | 'minimal' | 'frameless';
 export type BrowserFormFactor = 'landscape' | 'portrait' | 'fill';
 export type DesktopSizePreset = 'standard' | 'wide' | 'compact';
 

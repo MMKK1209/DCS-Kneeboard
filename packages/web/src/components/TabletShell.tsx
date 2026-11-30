@@ -7,10 +7,7 @@ import {
   HardDrive,
   Lock,
   Map as MapIcon,
-  Maximize2,
-  Minimize2,
   PlaneTakeoff,
-  Shield,
   Smartphone,
   Unlock,
   X
@@ -22,7 +19,6 @@ import {
   RuggedSideKeys,
   RuggedTopBezel,
   type BrowserFormFactor,
-  type ChassisMode,
   type DesktopSizePreset
 } from './RuggedBezelParts';
 
@@ -44,7 +40,6 @@ interface TabletShellProps {
   children: ReactNode;
 }
 
-const STORAGE_CHASSIS_KEY = 'dcs-efb-chassis-mode-v1';
 const STORAGE_FORM_KEY = 'dcs-efb-form-factor-v1';
 
 const NAV_ITEMS: Array<{ id: MainTab; label: string; icon: typeof MapIcon }> = [
@@ -83,9 +78,6 @@ export function TabletShell({
   const [isMobileViewport, setIsMobileViewport] = useState(
     () => !isDesktopElectron && window.innerWidth <= 768
   );
-  const [chassisMode, setChassisMode] = useState<ChassisMode>(() =>
-    readStored(STORAGE_CHASSIS_KEY, ['rugged', 'minimal', 'frameless'] as const, 'rugged')
-  );
   const [browserFormFactor, setBrowserFormFactor] = useState<BrowserFormFactor>(() =>
     readStored(STORAGE_FORM_KEY, ['landscape', 'portrait', 'fill'] as const, 'landscape')
   );
@@ -115,19 +107,6 @@ export function TabletShell({
       unsubscribeGhost?.();
     };
   }, [isDesktopElectron]);
-
-  const cycleChassisMode = () => {
-    setChassisMode((prev) => {
-      const next: ChassisMode =
-        prev === 'rugged' ? 'minimal' : prev === 'minimal' ? 'frameless' : 'rugged';
-      try {
-        localStorage.setItem(STORAGE_CHASSIS_KEY, next);
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  };
 
   const cycleSize = () => {
     if (isDesktopElectron) {
@@ -167,8 +146,8 @@ export function TabletShell({
     }
   };
 
-  const effectiveMode: ChassisMode = isMobileViewport ? 'frameless' : chassisMode;
-  const isRugged = effectiveMode === 'rugged';
+  // Rugged 2.5D enclosure is always enabled on desktop/Electron; mobile browsers stay native full-screen
+  const isRugged = !isMobileViewport;
   const effectiveGhost = isDesktopElectron ? ghostMode : browserGhostPreview;
 
   const sizeLabel = isDesktopElectron
@@ -182,13 +161,6 @@ export function TabletShell({
       : browserFormFactor === 'fill'
         ? '铺满'
         : '横屏';
-
-  const chassisTooltip =
-    effectiveMode === 'rugged'
-      ? '外壳：拟真军规平板 → 点击切换简洁边框'
-      : effectiveMode === 'minimal'
-        ? '外壳：简洁平板边框 → 点击切换无边框'
-        : '外壳：无边框全屏 → 点击恢复拟真军规平板';
 
   const connectionBadge = () => {
     if (!backendOnline) {
@@ -212,11 +184,11 @@ export function TabletShell({
     <div
       className={cn(
         'tablet-viewport',
-        `mode-${effectiveMode}`,
+        isRugged ? 'mode-rugged' : 'mode-frameless',
         !isDesktopElectron && !isMobileViewport && 'browser-stage',
         !isDesktopElectron && !isMobileViewport && `form-${browserFormFactor}`
       )}
-      data-chassis-mode={effectiveMode}
+      data-chassis-mode={isRugged ? 'rugged' : 'frameless'}
       data-form-factor={isDesktopElectron ? desktopSizePreset : browserFormFactor}
     >
       <div className={cn('tablet-mount', effectiveGhost && 'ghost-mode')}>
@@ -322,24 +294,6 @@ export function TabletShell({
                     <Smartphone size={13} />
                   </button>
 
-                  {!isMobileViewport && (
-                    <button
-                      type="button"
-                      className={cn('icon-btn', isRugged && 'active')}
-                      onClick={cycleChassisMode}
-                      title={chassisTooltip}
-                      aria-label="切换平板外壳模式"
-                    >
-                      {effectiveMode === 'rugged' ? (
-                        <Shield size={13} />
-                      ) : effectiveMode === 'minimal' ? (
-                        <Maximize2 size={13} />
-                      ) : (
-                        <Minimize2 size={13} />
-                      )}
-                    </button>
-                  )}
-
                   {isDesktopElectron && (
                     <>
                       <button
@@ -368,7 +322,7 @@ export function TabletShell({
               {/* Active Module Viewport */}
               <main className="efb-main">{children}</main>
 
-              {/* Clean In-Screen Navigation Bar (Minimal / Frameless / Mobile only — Rugged uses hardware chin keys) */}
+              {/* In-Screen Navigation Bar (Mobile browsers only — Desktop/Electron uses rugged hardware chin keys) */}
               {!isRugged && (
                 <nav className="bottom-nav" aria-label="主导航">
                   {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
