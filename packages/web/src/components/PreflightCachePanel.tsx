@@ -30,6 +30,7 @@ import {
   Unlock,
   XCircle
 } from 'lucide-react';
+import { Badge, Switch } from './ui';
 
 interface PreflightCachePanelProps {
   theaters: TheaterInfo[];
@@ -204,8 +205,8 @@ export function PreflightCachePanel({
           </div>
         </div>
 
-        <div style={{ fontSize: 12, color: '#93a4b8', lineHeight: 1.55, marginBottom: 10 }}>
-          在开启 DCS 之前将制作好的单文件 <span className="mono" style={{ color: '#e2e8f0' }}>.pmtiles</span>{' '}
+        <div style={{ fontSize: 12, color: 'var(--muted-foreground)', lineHeight: 1.55, marginBottom: 10 }}>
+          在开启 DCS 之前将制作好的单文件 <span className="mono" style={{ color: 'var(--foreground)' }}>.pmtiles</span>{' '}
           离线包放入 <span className="mono" style={{ color: '#7dd3fc' }}>{mapPackCatalog.mapsDirHint || 'data/maps'}/</span>{' '}
           并点击刷新。进入任务时会自动优先加载对应战区的本地离线包，无需在跑道等待临时缓存。
         </div>
@@ -216,27 +217,31 @@ export function PreflightCachePanel({
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 10,
-            padding: '8px 10px',
+            padding: '10px 12px',
             borderRadius: 8,
-            background: '#0f141b',
-            border: mapPackCatalog.offlinePackOnly ? '1px solid rgba(34, 197, 94, 0.5)' : '1px solid #263241',
+            background: 'var(--background)',
+            border: mapPackCatalog.offlinePackOnly ? '1px solid rgba(34, 197, 94, 0.48)' : '1px solid var(--border)',
             marginBottom: 12
           }}
         >
           <div>
-            <div style={{ fontSize: 12, fontWeight: 700, color: '#edf2f7' }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--foreground)' }}>
               纯离线包模式（游戏内永不联网拉图）
             </div>
-            <div style={{ fontSize: 11, color: '#8fa1b5', marginTop: 2 }}>
+            <div style={{ fontSize: 11, color: 'var(--muted-foreground)', marginTop: 2 }}>
               开启后仅读取本地 `.pmtiles` 离线包与已有缓存，彻底杜绝游戏内联网等待。
             </div>
           </div>
-          <button
-            className={`pill pill-btn ${mapPackCatalog.offlinePackOnly ? 'pill-ok' : 'pill-warn'}`}
-            onClick={() => void handleToggleOfflinePackOnly()}
-          >
-            {mapPackCatalog.offlinePackOnly ? '已开启' : '未开启'}
-          </button>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            <Badge variant={mapPackCatalog.offlinePackOnly ? 'ok' : 'warn'}>
+              {mapPackCatalog.offlinePackOnly ? '已开启' : '未开启'}
+            </Badge>
+            <Switch
+              checked={mapPackCatalog.offlinePackOnly}
+              onCheckedChange={() => void handleToggleOfflinePackOnly()}
+              aria-label="切换纯离线包模式"
+            />
+          </div>
         </div>
 
         {packFeedback && (

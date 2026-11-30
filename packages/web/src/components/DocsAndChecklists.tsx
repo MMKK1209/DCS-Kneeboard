@@ -8,7 +8,6 @@ import {
   ChevronLeft,
   ChevronRight,
   FileImage,
-  Moon,
   RefreshCw,
   RotateCcw,
   Square,
@@ -45,7 +44,6 @@ export function DocsAndChecklists({
   fetchChecklist
 }: DocsAndChecklistsProps) {
   const [subTab, setSubTab] = useState<DocsSubTab>('checklists');
-  const [nightInvert, setNightInvert] = useState(true);
 
   // Checklists state
   const [activeChecklistId, setActiveChecklistId] = useState<string>(
@@ -130,9 +128,9 @@ export function DocsAndChecklists({
     };
   }, [selectedManual]);
 
-  // Render active PDF page onto canvas
+  // Render active PDF page onto canvas (re-runs when switching into the manuals sub-tab)
   useEffect(() => {
-    if (!pdfDoc || !pdfCanvasRef.current || pdfPage < 1) return;
+    if (subTab !== 'manuals' || !pdfDoc || !pdfCanvasRef.current || pdfPage < 1) return;
     let cancelled = false;
 
     if (selectedManual) {
@@ -165,7 +163,7 @@ export function DocsAndChecklists({
       cancelled = true;
       renderTask?.cancel();
     };
-  }, [pdfDoc, pdfPage, pdfZoom, selectedManual]);
+  }, [subTab, pdfDoc, pdfPage, pdfZoom, selectedManual]);
 
   const toggleCheck = (itemId: string) => {
     setCheckedMap((prev) => {
@@ -195,7 +193,7 @@ export function DocsAndChecklists({
 
   return (
     <div className="docs-shell">
-      {/* Sub-navigation & Night Invert Toggle */}
+      {/* Sub-navigation & Refresh */}
       <div className="docs-subbar">
         <div className="segmented">
           <button
@@ -219,16 +217,6 @@ export function DocsAndChecklists({
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {subTab !== 'checklists' && (
-            <button
-              className={`icon-btn ${nightInvert ? 'active' : ''}`}
-              onClick={() => setNightInvert((v) => !v)}
-              title="将白底航图或 PDF 手册反色为夜间护眼模式"
-            >
-              <Moon size={13} />
-              夜间反色
-            </button>
-          )}
           <button className="icon-btn" onClick={() => void onRefreshLibrary()} title="重新扫描本地资料库">
             <RefreshCw size={13} />
           </button>
@@ -381,7 +369,6 @@ export function DocsAndChecklists({
                 <img
                   src={`/api/library/file?id=${encodeURIComponent(selectedChart.id)}`}
                   alt={selectedChart.name}
-                  className={nightInvert ? 'night-invert' : ''}
                   style={{
                     width: `${chartZoom * 100}%`,
                     maxWidth: 'none',
@@ -473,14 +460,13 @@ export function DocsAndChecklists({
                   <BookOpen size={32} color="#36475c" style={{ marginBottom: 8 }} />
                   <div style={{ fontWeight: 600, color: '#edf2f7', marginBottom: 4 }}>内置零外链离线 PDF 阅读器</div>
                   <div style={{ fontSize: 12 }}>
-                    支持 Chuck&apos;s Guide、ED 官方 F-16C 指南等大型 PDF 分页快速渲染，自动记住上次阅读页码并支持夜间反色护眼。
+                    支持 Chuck&apos;s Guide、ED 官方 F-16C 指南等大型 PDF 分页快速渲染，并自动记住上次阅读页码。
                   </div>
                 </div>
               )}
               {selectedManual && !pdfError && (
                 <canvas
                   ref={pdfCanvasRef}
-                  className={nightInvert ? 'night-invert' : ''}
                   style={{ borderRadius: 6, display: pdfLoading ? 'none' : 'block' }}
                 />
               )}

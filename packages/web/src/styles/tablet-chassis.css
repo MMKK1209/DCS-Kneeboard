@@ -1,0 +1,841 @@
+/* ==========================================================================
+   Viper EFB-50 — 2.5D Rugged Military Aviation Tablet Hardware Enclosure
+   Designed for transparent Electron cockpit overlay & standalone desktop browser
+   ========================================================================== */
+
+:root {
+  --chassis-metal-hi: #343740;
+  --chassis-metal-mid: #1f2127;
+  --chassis-metal-lo: #121318;
+  --chassis-bevel-light: rgba(255, 255, 255, 0.14);
+  --chassis-bevel-dark: rgba(0, 0, 0, 0.72);
+  --chassis-rail-w: 14px;
+}
+
+/* Root Viewport Stage */
+.tablet-viewport {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  overflow: hidden;
+}
+
+/* Minimal Modern Frame Mode */
+.tablet-viewport.mode-minimal {
+  padding: 8px;
+}
+
+/* 2.5D Rugged Hardware Mode — leaves transparent outer margin for shadow + side keys + Electron resize edge */
+.tablet-viewport.mode-rugged {
+  padding: 10px 18px 12px 10px;
+}
+
+/* Standalone Desktop Browser Showcase Form Factors (Electron always fills its own BrowserWindow) */
+.tablet-viewport.browser-stage.mode-rugged.form-landscape,
+.tablet-viewport.browser-stage.mode-minimal.form-landscape {
+  padding: 22px 28px;
+}
+
+.tablet-viewport.browser-stage.mode-rugged.form-portrait,
+.tablet-viewport.browser-stage.mode-minimal.form-portrait {
+  padding: 18px 24px;
+}
+
+.tablet-viewport.browser-stage.mode-rugged.form-fill {
+  padding: 10px 18px 12px 10px;
+}
+
+/* Hardware Mount Container (controls aspect/dimensions cleanly) */
+.tablet-mount {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  container-type: inline-size;
+  container-name: tablet-frame;
+  transition: opacity 180ms ease;
+}
+
+.tablet-viewport.browser-stage.mode-rugged.form-landscape .tablet-mount,
+.tablet-viewport.browser-stage.mode-minimal.form-landscape .tablet-mount {
+  width: min(100%, 1140px);
+  height: min(100%, 760px);
+}
+
+.tablet-viewport.browser-stage.mode-rugged.form-portrait .tablet-mount,
+.tablet-viewport.browser-stage.mode-minimal.form-portrait .tablet-mount {
+  width: min(100%, 520px);
+  height: min(100%, 840px);
+}
+
+.tablet-mount.ghost-mode {
+  opacity: 0.6;
+}
+
+/* ==========================================================================
+   Core Chassis Body (Frameless / Minimal / Rugged)
+   ========================================================================== */
+
+.tablet-chassis {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--background);
+  overflow: hidden;
+}
+
+/* Minimal Modern Tablet Frame */
+.tablet-viewport.mode-minimal .tablet-chassis {
+  border-radius: 20px;
+  border: 8px solid var(--bezel-bg);
+  box-shadow:
+    inset 0 0 0 1px var(--bezel-ring),
+    0 18px 42px rgba(0, 0, 0, 0.58);
+}
+
+/* 2.5D Rugged Military Aviation Tablet Enclosure */
+.tablet-viewport.mode-rugged .tablet-chassis {
+  overflow: visible;
+  border-radius: 18px;
+  padding: 4px var(--chassis-rail-w) 4px var(--chassis-rail-w);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.014) 0px,
+      rgba(255, 255, 255, 0.014) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    linear-gradient(
+      152deg,
+      var(--chassis-metal-hi) 0%,
+      var(--chassis-metal-mid) 34%,
+      #17191f 70%,
+      var(--chassis-metal-lo) 100%
+    );
+  border: 1px solid #353842;
+  box-shadow:
+    /* Top-left CNC specular chamfer */
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 1px 0 0 rgba(255, 255, 255, 0.09),
+    /* Bottom-right machined bevel depth */
+    inset 0 -2px 0 rgba(0, 0, 0, 0.72),
+    inset -2px 0 0 rgba(0, 0, 0, 0.5),
+    /* Outer anodized casing rim */
+    0 0 0 1px #08090c,
+    /* Realistic 2.5D elevation shadow */
+    0 16px 38px rgba(0, 0, 0, 0.68),
+    0 4px 12px rgba(0, 0, 0, 0.5);
+}
+
+/* Subtle anodized parting groove inset inside metal shell */
+.tablet-viewport.mode-rugged .tablet-chassis::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Left Edge Tactile Thumb-Grip Channel (counterbalances right side keys) */
+.rugged-left-grip {
+  position: absolute;
+  left: -3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 4px;
+  height: min(148px, 32%);
+  border-radius: 3px 0 0 3px;
+  background: repeating-linear-gradient(
+    180deg,
+    #2d313a 0px,
+    #2d313a 3px,
+    #111318 3px,
+    #111318 6px
+  );
+  border: 1px solid rgba(0, 0, 0, 0.8);
+  border-right: none;
+  box-shadow: -1px 0 3px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* ==========================================================================
+   Sculpted Molded Corner Armor Bumpers + Torx Screws
+   ========================================================================== */
+
+.rugged-corner-bumper {
+  position: absolute;
+  width: 38px;
+  height: 38px;
+  pointer-events: none;
+  z-index: 18;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.65));
+}
+
+.rugged-corner-bumper.corner-tl {
+  top: -3px;
+  left: -3px;
+}
+
+.rugged-corner-bumper.corner-tr {
+  top: -3px;
+  right: -3px;
+}
+
+.rugged-corner-bumper.corner-bl {
+  bottom: -3px;
+  left: -3px;
+}
+
+.rugged-corner-bumper.corner-br {
+  bottom: -3px;
+  right: -3px;
+}
+
+/* ==========================================================================
+   Top Hardware Bezel (Engraving, Drag Knurl, Camera/ALS, Recessed LEDs)
+   ========================================================================== */
+
+.rugged-top-bezel {
+  position: relative;
+  height: 26px;
+  min-height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 26px;
+  z-index: 6;
+}
+
+.bezel-draggable {
+  -webkit-app-region: drag;
+}
+
+.bezel-brand-cluster {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.bezel-speaker-slits {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+}
+
+.bezel-speaker-slits span {
+  width: 2px;
+  height: 7px;
+  border-radius: 1px;
+  background: #08090c;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.bezel-engraving {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #7e8796;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+}
+
+.bezel-engraving-sub {
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  color: #525965;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+}
+
+/* Center Camera, Ambient Light Sensor & Machined Drag Knurls */
+.bezel-center-cluster {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  pointer-events: none;
+}
+
+.bezel-knurl-bar {
+  width: 22px;
+  height: 4px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.1) 0px,
+    rgba(255, 255, 255, 0.1) 1px,
+    rgba(0, 0, 0, 0.6) 1px,
+    rgba(0, 0, 0, 0.6) 3px
+  );
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.bezel-als-sensor {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: #0a0c10;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+.bezel-camera-lens {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 40% 35%, #1c283a 0%, #090d16 58%, #040507 100%);
+  border: 1px solid #2b303a;
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.95),
+    0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+.bezel-camera-glint {
+  position: absolute;
+  top: 2px;
+  left: 2.5px;
+  width: 2.5px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: rgba(125, 211, 252, 0.55);
+}
+
+/* Recessed Physical Status LEDs */
+.bezel-led-bank {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.hw-led-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hw-led {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.85);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.3),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.hw-led.led-emerald {
+  background: #22c55e;
+  box-shadow:
+    0 0 6px rgba(34, 197, 94, 0.85),
+    0 0 2px rgba(134, 239, 172, 0.9),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.hw-led.led-emerald-dim {
+  background: #15803d;
+  box-shadow:
+    0 0 4px rgba(34, 197, 94, 0.45),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.hw-led.led-cyan {
+  background: #38bdf8;
+  box-shadow:
+    0 0 6px rgba(56, 189, 248, 0.85),
+    0 0 2px rgba(186, 230, 253, 0.9),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.hw-led.led-amber {
+  background: #f59e0b;
+  box-shadow:
+    0 0 7px rgba(245, 158, 11, 0.9),
+    0 0 2px rgba(253, 230, 138, 0.9),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.hw-led.led-amber-pulse {
+  background: #d97706;
+  box-shadow:
+    0 0 5px rgba(245, 158, 11, 0.7),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+  animation: hw-led-breathe 2.4s ease-in-out infinite;
+}
+
+.hw-led.led-red {
+  background: #ef4444;
+  box-shadow:
+    0 0 7px rgba(239, 68, 68, 0.9),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.hw-led.led-off {
+  background: #1e2128;
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.9),
+    0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
+.hw-led-label {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #6b7280;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.85);
+}
+
+@keyframes hw-led-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* ==========================================================================
+   Right-Flank Protruding Mechanical Side Hardware Keys
+   ========================================================================== */
+
+.rugged-side-keys {
+  position: absolute;
+  top: 56px;
+  right: -9px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  z-index: 22;
+}
+
+.side-hw-spacer {
+  height: 8px;
+}
+
+.side-hw-key {
+  position: relative;
+  width: 11px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.side-hw-key.key-power {
+  height: 28px;
+}
+
+.side-hw-key:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.side-key-cap {
+  width: 9px;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.06) 0px,
+      rgba(255, 255, 255, 0.06) 2px,
+      rgba(0, 0, 0, 0.25) 2px,
+      rgba(0, 0, 0, 0.25) 4px
+    ),
+    linear-gradient(90deg, #17191f 0%, #343844 55%, #23262e 100%);
+  border: 1px solid #090a0d;
+  border-left: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.75),
+    2px 2px 5px rgba(0, 0, 0, 0.55);
+  transition: transform 90ms ease, filter 120ms ease, border-color 120ms ease;
+}
+
+.side-hw-key.key-power .side-key-cap {
+  background:
+    linear-gradient(90deg, #271519 0%, #52242c 55%, #34171c 100%);
+}
+
+.side-hw-key:hover:not(:disabled) .side-key-cap {
+  filter: brightness(1.18);
+  transform: translateX(0.5px);
+}
+
+.side-hw-key:active:not(:disabled) .side-key-cap {
+  transform: translateX(-2px);
+}
+
+/* Status Edge Slit Illumination on Active Side Keys */
+.side-hw-key.active-amber .side-key-cap {
+  box-shadow:
+    inset -2px 0 0 #f59e0b,
+    0 0 8px rgba(245, 158, 11, 0.45),
+    2px 2px 5px rgba(0, 0, 0, 0.55);
+}
+
+.side-hw-key.active-cyan .side-key-cap {
+  box-shadow:
+    inset -2px 0 0 #38bdf8,
+    0 0 8px rgba(56, 189, 248, 0.45),
+    2px 2px 5px rgba(0, 0, 0, 0.55);
+}
+
+/* Clean Floating Tooltip Pill on Hover */
+.side-key-tip {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%) translateX(4px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: rgba(9, 9, 11, 0.94);
+  border: 1px solid #3f3f46;
+  color: #f4f4f5;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+.side-hw-key:hover .side-key-tip,
+.side-hw-key:focus-visible .side-key-tip {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* ==========================================================================
+   Recessed Display Cavity, Optical Filters & Anti-Glare Glass Reflection
+   ========================================================================== */
+
+.tablet-screen-well {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 4;
+}
+
+.tablet-viewport.mode-rugged .tablet-screen-well {
+  padding: 3px;
+  border-radius: 10px;
+  background: #07080a;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.95),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+    0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+.tablet-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--background);
+}
+
+.tablet-viewport.mode-rugged .tablet-screen {
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+/* Whisper-subtle anti-glare sapphire glass specular sheen */
+.screen-glass-glare {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 86;
+  background:
+    linear-gradient(
+      128deg,
+      rgba(255, 255, 255, 0.05) 0%,
+      rgba(255, 255, 255, 0.016) 22%,
+      transparent 44%,
+      transparent 82%,
+      rgba(255, 255, 255, 0.018) 100%
+    );
+}
+
+/* Cockpit Stealth Blackout Standby Overlay */
+.screen-standby-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: none;
+  cursor: pointer;
+  background:
+    radial-gradient(circle at 50% 45%, rgba(24, 24, 27, 0.94) 0%, rgba(5, 6, 8, 0.98) 72%);
+  color: #71717a;
+}
+
+.standby-clock {
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #3f3f46;
+}
+
+.standby-hint {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: #52525b;
+}
+
+/* ==========================================================================
+   Bottom Rugged Chin: Kneeboard Strap Mount Lugs & Backlit Hardware Keys
+   ========================================================================== */
+
+.rugged-bottom-chin {
+  position: relative;
+  height: 54px;
+  min-height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 24px 6px 24px;
+  z-index: 6;
+}
+
+/* Machined Kneeboard Thigh-Strap / Mount Lugs */
+.chin-strap-slot {
+  width: 34px;
+  height: 11px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: #08090c;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.95),
+    0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Recessed Milled Softkey Deck */
+.chin-hw-keys {
+  flex: 1;
+  max-width: 560px;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #0c0d10;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.85),
+    0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.hw-softkey {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 4px 3px 4px;
+  border-radius: 6px;
+  border: 1px solid #2b2e37;
+  background: linear-gradient(180deg, #242730 0%, #171920 65%, #12141a 100%);
+  color: #9ca3af;
+  font-family: var(--font-ui);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.7),
+    0 2px 3px rgba(0, 0, 0, 0.55);
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    transform 80ms ease,
+    box-shadow 120ms ease;
+}
+
+.hw-softkey:hover {
+  background: linear-gradient(180deg, #2b2f3a 0%, #1b1e26 65%, #15171e 100%);
+  border-color: #3f4452;
+  color: #f4f4f5;
+}
+
+.hw-softkey:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.8),
+    0 0 1px rgba(0, 0, 0, 0.5);
+}
+
+/* Precision Fiber-Optic Backlit Active Lightbar */
+.hw-softkey-bar {
+  position: absolute;
+  top: 2px;
+  left: 26%;
+  right: 26%;
+  height: 2px;
+  border-radius: 999px;
+  background: #2b2e37;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+
+.hw-softkey.active {
+  background: linear-gradient(180deg, #212936 0%, #151a22 70%, #10141a 100%);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+}
+
+.hw-softkey.active svg {
+  color: var(--accent-cyan);
+  filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.5));
+}
+
+.hw-softkey.active .hw-softkey-bar {
+  background: var(--accent-cyan);
+  box-shadow: 0 0 7px rgba(56, 189, 248, 0.9);
+}
+
+/* ==========================================================================
+   Responsive Bezel Tuning (Container-Aware for Portrait Browser & Compact Electron)
+   ========================================================================== */
+
+@container tablet-frame (max-width: 660px) {
+  .bezel-engraving-sub,
+  .chin-strap-slot {
+    display: none;
+  }
+
+  .bezel-knurl-bar {
+    width: 14px;
+  }
+}
+
+@container tablet-frame (max-width: 500px) {
+  .tablet-chassis {
+    --chassis-rail-w: 10px;
+  }
+
+  .rugged-corner-bumper {
+    width: 32px;
+    height: 32px;
+  }
+
+  .rugged-top-bezel {
+    height: 23px;
+    min-height: 23px;
+    padding: 0 22px;
+  }
+
+  .bezel-speaker-slits,
+  .bezel-knurl-bar,
+  .status-clock,
+  .hw-led-label,
+  .pill-aircraft {
+    display: none;
+  }
+
+  .bezel-led-bank {
+    gap: 6px;
+  }
+
+  .rugged-bottom-chin {
+    height: 48px;
+    min-height: 48px;
+    padding: 4px 18px 5px 18px;
+  }
+
+  .hw-softkey {
+    font-size: 9.5px;
+  }
+
+  .status-bar {
+    padding: 0 7px;
+    gap: 4px;
+  }
+}
+
+@container tablet-frame (max-width: 420px) {
+  .status-bar {
+    padding: 0 5px;
+    gap: 3px;
+  }
+
+  .status-group {
+    gap: 3px;
+  }
+
+  .pill,
+  .ui-badge {
+    padding: 0 5px;
+    font-size: 10px;
+    gap: 3px;
+  }
+
+  .icon-btn {
+    height: 24px;
+    padding: 0 5px;
+  }
+
+  .theater-select {
+    height: 24px;
+    padding: 0 4px;
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 500px) {
+  .tablet-viewport.mode-rugged {
+    padding: 6px 14px 8px 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hw-led.led-amber-pulse {
+    animation: none;
+  }
+
+  .ui-btn,
+  .ui-switch-thumb,
+  .side-key-cap,
+  .hw-softkey {
+    transition: none;
+  }
+}

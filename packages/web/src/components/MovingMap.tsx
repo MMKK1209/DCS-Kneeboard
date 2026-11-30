@@ -203,6 +203,16 @@ export function MovingMap({
       }
     });
 
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            if (mapDivRef.current && mapDivRef.current.clientWidth > 0 && mapDivRef.current.clientHeight > 0) {
+              map.resize();
+            }
+          })
+        : null;
+    resizeObserver?.observe(mapDivRef.current);
+
     map.on('click', (e) => {
       setInspected({
         kind: 'point',
@@ -227,6 +237,7 @@ export function MovingMap({
       .addTo(map);
 
     return () => {
+      resizeObserver?.disconnect();
       ownshipMarkerRef.current?.remove();
       airfieldMarkersRef.current.forEach((m) => m.remove());
       routeMarkersRef.current.forEach((m) => m.remove());

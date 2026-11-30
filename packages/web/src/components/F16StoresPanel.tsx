@@ -6,6 +6,7 @@ import {
   type StationItem
 } from '@dcs-efb/shared';
 import { Flame, Fuel, Minus, Plus, ShieldAlert } from 'lucide-react';
+import { Badge, Button } from './ui';
 
 interface F16StoresPanelProps {
   stores: PayloadAndFuelState | null;
@@ -85,7 +86,7 @@ export function F16StoresPanel({ stores, bingoLbs, onChangeBingoLbs }: F16Stores
 
           <svg viewBox="0 0 360 236" width="100%" style={{ display: 'block', maxHeight: 240 }}>
             {/* Clean F-16C Viper Silhouette */}
-            <g fill="#121a24" stroke="#36475c" strokeWidth="1.4">
+            <g fill="#14151a" stroke="#3f3f46" strokeWidth="1.4">
               {/* Fuselage + Nose */}
               <path d="M180 12 L192 52 L195 102 L195 186 L188 212 L172 212 L165 186 L165 102 L168 52 Z" />
               {/* Main Wings */}
@@ -95,7 +96,7 @@ export function F16StoresPanel({ stores, bingoLbs, onChangeBingoLbs }: F16Stores
               <path d="M168 186 L112 212 L112 222 L168 208 Z" />
               <path d="M192 186 L248 212 L248 222 L192 208 Z" />
               {/* Canopy */}
-              <ellipse cx="180" cy="68" rx="7" ry="18" fill="#1b2b3d" stroke="#38bdf8" strokeOpacity="0.45" />
+              <ellipse cx="180" cy="68" rx="7" ry="18" fill="#182230" stroke="#38bdf8" strokeOpacity="0.48" />
             </g>
 
             {/* 11 Pylon Nodes */}
@@ -110,7 +111,7 @@ export function F16StoresPanel({ stores, bingoLbs, onChangeBingoLbs }: F16Stores
                     cx={pos.x}
                     cy={pos.y}
                     r={st.isSelected ? 10 : 8}
-                    fill={st.category === 'empty' ? '#0f141b' : '#16202c'}
+                    fill={st.category === 'empty' ? '#09090b' : '#18181b'}
                     stroke={col}
                     strokeWidth={st.isSelected ? 2.4 : 1.6}
                   />
@@ -118,7 +119,7 @@ export function F16StoresPanel({ stores, bingoLbs, onChangeBingoLbs }: F16Stores
                     x={pos.x}
                     y={pos.y + 3.5}
                     textAnchor="middle"
-                    fill={st.category === 'empty' ? '#64768a' : '#edf2f7'}
+                    fill={st.category === 'empty' ? '#71717a' : '#fafafa'}
                     fontSize="9"
                     fontWeight="700"
                     fontFamily="Consolas, monospace"
@@ -177,24 +178,24 @@ export function F16StoresPanel({ stores, bingoLbs, onChangeBingoLbs }: F16Stores
                 燃油与留空续航（LBS）
               </span>
               {isBingo && (
-                <span className={`pill ${isCriticalFuel ? 'pill-danger' : 'pill-warn'}`}>
+                <Badge variant={isCriticalFuel ? 'danger' : 'warn'} dot>
                   {isCriticalFuel ? '油量危急' : 'BINGO 返航'}
-                </span>
+                </Badge>
               )}
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
               <div>
-                <div className="fuel-big mono" style={{ color: isCriticalFuel ? '#f87171' : isBingo ? '#fbbf24' : '#edf2f7' }}>
+                <div className="fuel-big mono" style={{ color: isCriticalFuel ? '#f87171' : isBingo ? '#fbbf24' : 'var(--foreground)' }}>
                   {totalLbs.toLocaleString()}
                 </div>
-                <div style={{ fontSize: 11, color: '#8fa1b5' }}>总剩余油量 (LBS)</div>
+                <div style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>总剩余油量 (LBS)</div>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div className="mono" style={{ fontSize: 22, fontWeight: 700, color: '#38bdf8' }}>
                   {formatDurationHm(playtimeSec)}
                 </div>
-                <div style={{ fontSize: 11, color: '#8fa1b5' }}>预计续航 PLAYTIME</div>
+                <div style={{ fontSize: 11, color: 'var(--muted-foreground)' }}>预计续航 PLAYTIME</div>
               </div>
             </div>
 
@@ -224,23 +225,27 @@ export function F16StoresPanel({ stores, bingoLbs, onChangeBingoLbs }: F16Stores
               <div className="meta-cell">
                 <div className="meta-cell-k">BINGO 警戒线</div>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
-                  <button
-                    className="icon-btn"
+                  <Button
+                    variant="outline"
+                    size="xs"
                     style={{ height: 22, padding: '0 5px' }}
                     onClick={() => onChangeBingoLbs(bingoLbs - 200)}
+                    aria-label="降低 Bingo 告警油量"
                   >
                     <Minus size={11} />
-                  </button>
+                  </Button>
                   <span className="mono" style={{ fontSize: 12, fontWeight: 700, color: '#fbbf24' }}>
                     {bingoLbs}
                   </span>
-                  <button
-                    className="icon-btn"
+                  <Button
+                    variant="outline"
+                    size="xs"
                     style={{ height: 22, padding: '0 5px' }}
                     onClick={() => onChangeBingoLbs(bingoLbs + 200)}
+                    aria-label="提高 Bingo 告警油量"
                   >
                     <Plus size={11} />
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>

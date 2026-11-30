@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import type { NetworkInfo } from '@dcs-efb/shared';
 import { Check, Copy, Smartphone, X } from 'lucide-react';
 import { copyTextWithFallback, selectTextElement } from '../utils/clipboard';
+import { Button } from './ui';
 
 interface MobileConnectModalProps {
   open: boolean;
@@ -74,13 +75,13 @@ export function MobileConnectModal({ open, networkInfo, backendOnline, onClose }
             <Smartphone size={16} color="#38bdf8" />
             连接手机 / 平板副屏
           </span>
-          <button className="icon-btn" onClick={onClose}>
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="关闭窗口">
             <X size={14} />
-          </button>
+          </Button>
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'center', padding: '6px 0' }}>
-          <canvas ref={canvasRef} style={{ borderRadius: 10 }} />
+          <canvas ref={canvasRef} style={{ borderRadius: 10, border: '1px solid var(--border)' }} />
         </div>
 
         {networkInfo.urls.length > 1 && (
@@ -107,8 +108,8 @@ export function MobileConnectModal({ open, networkInfo, backendOnline, onClose }
               gap: 8,
               padding: '6px 10px',
               borderRadius: 8,
-              background: '#0f141b',
-              border: copyState === 'manual' ? '1px solid #f59e0b' : '1px solid #263241'
+              background: 'var(--background)',
+              border: copyState === 'manual' ? '1px solid #f59e0b' : '1px solid var(--border)'
             }}
           >
             <input
@@ -121,10 +122,10 @@ export function MobileConnectModal({ open, networkInfo, backendOnline, onClose }
               onFocus={(e) => selectTextElement(e.currentTarget, selectedUrl.length)}
               onClick={(e) => selectTextElement(e.currentTarget, selectedUrl.length)}
             />
-            <button className="icon-btn" style={{ flexShrink: 0 }} onClick={copyUrl}>
+            <Button variant="secondary" size="xs" style={{ flexShrink: 0 }} onClick={copyUrl}>
               {copyState === 'copied' ? <Check size={12} /> : <Copy size={12} />}
               {copyState === 'copied' ? '已复制' : '复制'}
-            </button>
+            </Button>
           </div>
           {copyState === 'manual' && (
             <div className="copy-hint" role="status">
@@ -133,7 +134,7 @@ export function MobileConnectModal({ open, networkInfo, backendOnline, onClose }
           )}
         </div>
 
-        <div style={{ fontSize: 11, color: '#93a4b8', lineHeight: 1.5 }}>
+        <div style={{ fontSize: 11, color: 'var(--muted-foreground)', lineHeight: 1.5 }}>
           {backendOnline
             ? '确保手机与电脑处于同一局域网 Wi-Fi，扫码即可自动全屏运行无线电子膝板；若无法打开请检查 Windows 防火墙是否放行 8420 端口。'
             : '当前后端服务未启动，扫码地址为占位演示地址。待后端服务监听 0.0.0.0:8420 后，这里会自动显示你的真实局域网 IP。'}
