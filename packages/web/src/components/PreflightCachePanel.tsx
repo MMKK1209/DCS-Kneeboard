@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import {
+  estimateAirfieldHdTileCount,
   estimateTileCount,
+  getPackRole,
+  resolveActiveOverlaysForLayer,
   resolveActivePackForLayer,
   type BoundingBox,
   type CacheCoverageReport,
@@ -18,6 +21,7 @@ import {
   Download,
   FolderOpen,
   HardDrive,
+  Layers,
   Lock,
   Package,
   RefreshCw,
@@ -42,6 +46,12 @@ interface PreflightCachePanelProps {
     theaterId: string,
     layer: TileSourceId,
     packId: string | null
+  ) => Promise<{ ok: boolean; error?: string }>;
+  onToggleOverlayPack: (
+    theaterId: string,
+    layer: TileSourceId,
+    packId: string,
+    enabled: boolean
   ) => Promise<{ ok: boolean; error?: string }>;
   onDeleteMapPack: (filename: string) => Promise<{ ok: boolean; error?: string }>;
   onStartPrefetch: (req: PrefetchRequest) => Promise<{ ok: boolean; error?: string }>;
@@ -85,6 +95,7 @@ export function PreflightCachePanel({
   onRescanMapPacks,
   onSetOfflinePackOnly,
   onSelectMapPack,
+  onToggleOverlayPack,
   onDeleteMapPack,
   onStartPrefetch,
   onCancelPrefetch,
@@ -234,22 +245,26 @@ export function PreflightCachePanel({
           </div>
         )}
 
-        {/* Per-Theater Map Pack Readiness & Selection */}
+        {/* Per-Theater Map Pack Readiness, Base Selection & HD Overlay Toggles */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
           {theaters.map((t) => {
             const theaterPacks = mapPackCatalog.packs.filter(
               (p) => p.theaterIds.includes(t.id) || p.theaterIds.includes('global')
             );
+            const theaterBasePacks = theaterPacks.filter((p) => getPackRole(p) === 'base');
+            const theaterOverlayPacks = theaterPacks.filter((p) => getPackRole(p) === 'overlay');
             const hasAnyPack = theaterPacks.length > 0;
+            const hdTileEst = estimateAirfieldHdTileCount(t.airfields);
+            const hdMbEst = ((hdTileEst * 14) / 1024).toFixed(0);
             return (
               <div key={t.id} className="pack-theater-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                   <span style={{ fontWeight: 700, fontSize: 13 }}>
-                    {t.nameZh} ({t.name})
+                    {t.nameZh} ({t.name}) · <span className="mono" style={{ fontSize: 11, color: '#93a4b8' }}>{t.airfields.length} 机场</span>
                   </span>
                   {hasAnyPack ? (
                     <span className="pill pill-ok">
-                      <ShieldCheck size={11} /> 离线包已就绪 ({theaterPacks.length})
+                      <ShieldCheck size={11} /> 已就绪 (底图 {theaterBasePacks.length} / 高清 {theaterOverlayPacks.length})
                     </span>
                   ) : (
                     <span className="pill pill-warn">未安装离线包</span>
@@ -258,36 +273,76 @@ export function PreflightCachePanel({
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {LAYER_META.map(({ id: layer, label }) => {
-                    const candidates = theaterPacks.filter((p) => p.layerKind === layer);
+                    const baseCandidates = theaterBasePacks.filter((p) => p.layerKind === layer);
+                    const overlayCandidates = theaterOverlayPacks.filter((p) => p.layerKind === layer);
                     const active = resolveActivePackForLayer(
                       mapPackCatalog.packs,
                       t.id,
                       layer,
                       mapPackCatalog.selectedPacks
                     );
+                    const activeOverlayIds = new Set(
+                      resolveActiveOverlaysForLayer(
+                        mapPackCatalog.packs,
+                        t.id,
+                        layer,
+                        mapPackCatalog.selectedOverlays
+                      ).map((p) => p.id)
+                    );
                     return (
-                      <div key={layer} className="pack-layer-row">
-                        <span className="pack-layer-label">{label}</span>
-                        {candidates.length > 0 ? (
-                          <select
-                            className="theater-select"
-                            style={{ flex: 1, minWidth: 0, height: 28, fontSize: 11 }}
-                            value={active?.id ?? ''}
-                            onChange={(e) => void onSelectMapPack(t.id, layer, e.target.value || null)}
-                          >
-                            {candidates.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name} · {formatSchemaBadge(p)} · Z{p.minZoom}–Z{p.maxZoom} · {formatMb(p.sizeBytes)}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <span style={{ fontSize: 11, color: '#64768a' }}>未检测到对应 .pmtiles 包</span>
+                      <div key={layer} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        <div className="pack-layer-row">
+                          <span className="pack-layer-label">{label}</span>
+                          {baseCandidates.length > 0 ? (
+                            <select
+                              className="theater-select"
+                              style={{ flex: 1, minWidth: 0, height: 28, fontSize: 11 }}
+                              value={active?.id ?? ''}
+                              onChange={(e) => void onSelectMapPack(t.id, layer, e.target.value || null)}
+                            >
+                              {baseCandidates.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name} · {formatSchemaBadge(p)} · Z{p.minZoom}–Z{p.maxZoom} · {formatMb(p.sizeBytes)}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span style={{ fontSize: 11, color: '#64768a' }}>未检测到全战区底图包</span>
+                          )}
+                        </div>
+                        {overlayCandidates.length > 0 && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, paddingLeft: 64 }}>
+                            {overlayCandidates.map((ov) => {
+                              const enabled = activeOverlayIds.has(ov.id);
+                              return (
+                                <button
+                                  key={ov.id}
+                                  className={`overlay-chip ${enabled ? 'active' : ''}`}
+                                  onClick={() => void onToggleOverlayPack(t.id, layer, ov.id, !enabled)}
+                                  title={`点击${enabled ? '停用' : '启用'}高清叠加包：${ov.filename}`}
+                                >
+                                  <Layers size={11} />
+                                  <span>
+                                    {ov.name} (Z{ov.minZoom}–Z{ov.maxZoom} · {formatMb(ov.sizeBytes)})
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
                         )}
                       </div>
                     );
                   })}
                 </div>
+
+                {theaterOverlayPacks.length === 0 && (
+                  <div className="mono" style={{ fontSize: 10, color: '#7b91a8', marginTop: 8, lineHeight: 1.5 }}>
+                    机场高清叠加包（{t.airfields.length} 机场 Z12–Z15，约 {hdTileEst.toLocaleString()} 块 / ~{hdMbEst} MB）：
+                    <span style={{ color: '#7dd3fc' }}>
+                      {' '}npm run pack-map -- --theater={t.id} --source=satellite --preset=airfields-hd
+                    </span>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -300,50 +355,58 @@ export function PreflightCachePanel({
               <span>已安装离线包清单（{mapPackCatalog.packs.length} 个）</span>
               <span className="mono">共 {formatMb(totalPackBytes)}</span>
             </div>
-            {mapPackCatalog.packs.map((pack) => (
-              <div key={pack.id} className="pack-row">
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 12, fontWeight: 600, color: '#edf2f7', wordBreak: 'break-all' }}>
-                    {pack.filename}
+            {mapPackCatalog.packs.map((pack) => {
+              const role = getPackRole(pack);
+              return (
+                <div key={pack.id} className="pack-row">
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 12, fontWeight: 600, color: '#edf2f7', wordBreak: 'break-all' }}>
+                        {pack.filename}
+                      </span>
+                      <span className={`role-badge ${role}`}>
+                        {role === 'overlay' ? '高清叠加' : '全战区底图'}
+                      </span>
+                    </div>
+                    <div className="mono" style={{ fontSize: 10, color: '#8fa1b5', marginTop: 2 }}>
+                      {formatSchemaBadge(pack)} · Z{pack.minZoom}–Z{pack.maxZoom} · {formatMb(pack.sizeBytes)} · 覆盖:{' '}
+                      {pack.theaterIds.join(', ')}
+                    </div>
                   </div>
-                  <div className="mono" style={{ fontSize: 10, color: '#8fa1b5', marginTop: 2 }}>
-                    {formatSchemaBadge(pack)} · Z{pack.minZoom}–Z{pack.maxZoom} · {formatMb(pack.sizeBytes)} · 覆盖:{' '}
-                    {pack.theaterIds.join(', ')}
-                  </div>
-                </div>
-                {mapPacksApiSupported && (
-                  <div style={{ display: 'inline-flex', gap: 4, flexShrink: 0 }}>
-                    {confirmDeleteName === pack.filename ? (
-                      <>
-                        <button
-                          className="btn-danger"
-                          style={{ padding: '4px 8px', fontSize: 11 }}
-                          onClick={() => void handleDeletePack(pack.filename)}
-                        >
-                          确认删除
-                        </button>
+                  {mapPacksApiSupported && (
+                    <div style={{ display: 'inline-flex', gap: 4, flexShrink: 0 }}>
+                      {confirmDeleteName === pack.filename ? (
+                        <>
+                          <button
+                            className="btn-danger"
+                            style={{ padding: '4px 8px', fontSize: 11 }}
+                            onClick={() => void handleDeletePack(pack.filename)}
+                          >
+                            确认删除
+                          </button>
+                          <button
+                            className="icon-btn"
+                            style={{ height: 26, fontSize: 11 }}
+                            onClick={() => setConfirmDeleteName(null)}
+                          >
+                            取消
+                          </button>
+                        </>
+                      ) : (
                         <button
                           className="icon-btn"
-                          style={{ height: 26, fontSize: 11 }}
-                          onClick={() => setConfirmDeleteName(null)}
+                          style={{ height: 26 }}
+                          title="删除此离线包"
+                          onClick={() => setConfirmDeleteName(pack.filename)}
                         >
-                          取消
+                          <Trash2 size={12} />
                         </button>
-                      </>
-                    ) : (
-                      <button
-                        className="icon-btn"
-                        style={{ height: 26 }}
-                        title="删除此离线包"
-                        onClick={() => setConfirmDeleteName(pack.filename)}
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div

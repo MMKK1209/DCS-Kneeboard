@@ -58,6 +58,7 @@ interface MovingMapProps {
   bullseye: BullseyePoint | null;
   markers: TacticalEntityMarker[];
   activePacksByLayer: Partial<Record<TileSourceId, OfflineMapPack>>;
+  activeOverlaysByLayer: Partial<Record<TileSourceId, OfflineMapPack[]>>;
   onAddMarker: (marker: Omit<TacticalEntityMarker, 'id' | 'updatedAt'>) => void;
   onRemoveMarker: (id: string) => void;
   onSetBullseye: (lat: number, lon: number) => void;
@@ -101,6 +102,7 @@ export function MovingMap({
   bullseye,
   markers,
   activePacksByLayer,
+  activeOverlaysByLayer,
   onAddMarker,
   onRemoveMarker,
   onSetBullseye,
@@ -116,6 +118,7 @@ export function MovingMap({
   const bullseyeMarkerRef = useRef<maplibregl.Marker | null>(null);
 
   const pickPreferredPackLayer = (): MapLayerMode | null => {
+    if (activePacksByLayer.satellite && (activeOverlaysByLayer.satellite?.length ?? 0) > 0) return 'satellite';
     if (activePacksByLayer.dark) return 'dark';
     if (activePacksByLayer.satellite) return 'satellite';
     if (activePacksByLayer.topo) return 'topo';
@@ -128,6 +131,7 @@ export function MovingMap({
   const userPickedLayerRef = useRef(false);
   const [followMode, setFollowMode] = useState<'north-up' | 'track-up' | 'free'>('north-up');
   const [showAirfields, setShowAirfields] = useState(true);
+  const [compactAirfields, setCompactAirfields] = useState(() => theater.defaultZoom < 9);
   const [inspected, setInspected] = useState<InspectedPoint | null>(null);
   const [dedCopyState, setDedCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
   const dedInputRef = useRef<HTMLInputElement | null>(null);
@@ -135,6 +139,8 @@ export function MovingMap({
 
   const activePack: OfflineMapPack | null =
     layerMode === 'hsd' ? null : (activePacksByLayer[layerMode] ?? null);
+  const activeOverlays: OfflineMapPack[] =
+    layerMode === 'hsd' ? [] : (activeOverlaysByLayer[layerMode] ?? []);
 
   const followModeRef = useRef(followMode);
   followModeRef.current = followMode;
@@ -143,17 +149,25 @@ export function MovingMap({
   useEffect(() => {
     if (userPickedLayerRef.current) return;
     const preferred =
-      activePacksByLayer.dark
-        ? 'dark'
-        : activePacksByLayer.satellite
-          ? 'satellite'
-          : activePacksByLayer.topo
-            ? 'topo'
-            : null;
+      activePacksByLayer.satellite && (activeOverlaysByLayer.satellite?.length ?? 0) > 0
+        ? 'satellite'
+        : activePacksByLayer.dark
+          ? 'dark'
+          : activePacksByLayer.satellite
+            ? 'satellite'
+            : activePacksByLayer.topo
+              ? 'topo'
+              : null;
     if (preferred && layerMode === 'hsd') {
       setLayerMode(preferred);
     }
-  }, [activePacksByLayer.dark, activePacksByLayer.satellite, activePacksByLayer.topo, layerMode]);
+  }, [
+    activePacksByLayer.dark,
+    activePacksByLayer.satellite,
+    activePacksByLayer.topo,
+    activeOverlaysByLayer.satellite,
+    layerMode
+  ]);
 
   // Initialize MapLibre instance
   useEffect(() => {
@@ -162,7 +176,7 @@ export function MovingMap({
 
     const map = new maplibregl.Map({
       container: mapDivRef.current,
-      style: buildMapStyle(layerMode, theater.bbox, activePack),
+      style: buildMapStyle(layerMode, theater.bbox, activePack, activeOverlays),
       center: theater.center,
       zoom: theater.defaultZoom,
       attributionControl: false
@@ -171,6 +185,7 @@ export function MovingMap({
 
     const emitBounds = () => {
       const b = map.getBounds();
+      setCompactAirfields(map.getZoom() < 9);
       onViewportChange({
         west: b.getWest(),
         south: b.getSouth(),
@@ -181,6 +196,7 @@ export function MovingMap({
 
     map.on('load', emitBounds);
     map.on('moveend', emitBounds);
+    map.on('zoomend', () => setCompactAirfields(map.getZoom() < 9));
     map.on('dragstart', () => {
       if (followModeRef.current !== 'free') {
         setFollowMode('free');
@@ -223,14 +239,17 @@ export function MovingMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Switch style when layerMode / theater / active offline map pack changes
-  const activePackKey = activePack
-    ? `${activePack.id}|${activePack.url}|${activePack.schema}|${activePack.tileFormat}`
-    : 'none';
+  // Switch style when layerMode / theater / active base or HD overlay packs change
+  const activeOverlayKey = activeOverlays
+    .map((o) => `${o.id}|${o.url}|${o.minZoom}-${o.maxZoom}|${o.schema}|${o.tileFormat}`)
+    .join(',');
+  const activePackKey = `${
+    activePack ? `${activePack.id}|${activePack.url}|${activePack.schema}|${activePack.tileFormat}` : 'none'
+  }::${activeOverlayKey}`;
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.setStyle(buildMapStyle(layerMode, theater.bbox, activePack));
+    map.setStyle(buildMapStyle(layerMode, theater.bbox, activePack, activeOverlays));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layerMode, theater.bbox, activePackKey]);
 
@@ -239,23 +258,26 @@ export function MovingMap({
     const map = mapRef.current;
     if (!map) return;
     map.jumpTo({ center: theater.center, zoom: theater.defaultZoom, bearing: 0 });
+    setCompactAirfields(theater.defaultZoom < 9);
     setInspected(null);
     userPickedLayerRef.current = false;
     const preferred =
-      activePacksByLayer.dark
-        ? 'dark'
-        : activePacksByLayer.satellite
-          ? 'satellite'
-          : activePacksByLayer.topo
-            ? 'topo'
-            : null;
+      activePacksByLayer.satellite && (activeOverlaysByLayer.satellite?.length ?? 0) > 0
+        ? 'satellite'
+        : activePacksByLayer.dark
+          ? 'dark'
+          : activePacksByLayer.satellite
+            ? 'satellite'
+            : activePacksByLayer.topo
+              ? 'topo'
+              : null;
     if (preferred && layerMode === 'hsd') {
       setLayerMode(preferred);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theater.id, theater.center, theater.defaultZoom]);
 
-  // Render DCS Airfields
+  // Render DCS Airfields (with zoom-responsive decluttering for high-density theaters like 56-airfield Sinai)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -264,9 +286,12 @@ export function MovingMap({
     if (!showAirfields) return;
 
     for (const af of theater.airfields) {
+      const isHeliport = af.category === 'heliport';
+      const isMajor = !isHeliport && Boolean(af.ils || af.tacan);
       const wrap = document.createElement('div');
-      wrap.className = 'airfield-label-wrap';
-      wrap.innerHTML = `<span class="airfield-dot"></span><span class="airfield-tag">${af.name}${af.tacan ? ` · ${af.tacan}` : ''}</span>`;
+      wrap.className = `airfield-label-wrap ${isMajor ? 'airfield-major' : 'airfield-minor'} ${isHeliport ? 'airfield-heli' : ''}`;
+      wrap.title = `${af.name}${af.icao ? ` (${af.icao})` : ''} · RWY ${af.runways}`;
+      wrap.innerHTML = `<span class="airfield-dot${isHeliport ? ' heli' : ''}"></span><span class="airfield-tag">${af.name}${af.tacan ? ` · ${af.tacan}` : ''}</span>`;
       wrap.addEventListener('click', (ev) => {
         ev.stopPropagation();
         setInspected({
@@ -486,7 +511,7 @@ export function MovingMap({
   };
 
   return (
-    <div className="map-container-wrap">
+    <div className={`map-container-wrap ${compactAirfields ? 'airfields-compact' : ''}`}>
       <div ref={mapDivRef} className="map-canvas" />
 
       {/* Top Flight Telemetry Tape */}
@@ -588,16 +613,24 @@ export function MovingMap({
           ] as Array<[MapLayerMode, string]>
         ).map(([id, label]) => {
           const pack = id === 'hsd' ? null : (activePacksByLayer[id] ?? null);
+          const overlays = id === 'hsd' ? [] : (activeOverlaysByLayer[id] ?? []);
+          const hasHdOverlay = overlays.length > 0;
+          const maxHdZoom = hasHdOverlay ? Math.max(...overlays.map((o) => o.maxZoom)) : null;
+          const overlaySummary = hasHdOverlay
+            ? ` + ${overlays.length} 个高清叠加包（最高 Z${maxHdZoom}）`
+            : '';
           const title =
             id === 'hsd'
               ? '纯本地 HSD 经纬网格底图（零瓦片请求）'
               : pack
-                ? `使用本地离线地图包：${pack.name}（Z${pack.minZoom}–Z${pack.maxZoom}，${(pack.sizeBytes / (1024 * 1024)).toFixed(1)} MB，零外网秒开）`
-                : offlinePackOnly
-                  ? `纯离线包模式已开启：当前战区未安装${label}离线包（仅读取已有本地缓存）`
-                  : offlineLock.locked
-                    ? '作战离线锁生效中：仅读取本地已预缓存的瓦片'
-                    : `切换至${label}底图（在线/本地缓存）`;
+                ? `使用本地离线地图包：${pack.name}（Z${pack.minZoom}–Z${pack.maxZoom}，${(pack.sizeBytes / (1024 * 1024)).toFixed(1)} MB）${overlaySummary}`
+                : hasHdOverlay
+                  ? `已挂载高清叠加包（${overlays.map((o) => o.name).join('、')}）`
+                  : offlinePackOnly
+                    ? `纯离线包模式已开启：当前战区未安装${label}离线包（仅读取已有本地缓存）`
+                    : offlineLock.locked
+                      ? '作战离线锁生效中：仅读取本地已预缓存的瓦片'
+                      : `切换至${label}底图（在线/本地缓存）`;
           return (
             <button
               key={id}
@@ -608,8 +641,9 @@ export function MovingMap({
               }}
               title={title}
             >
-              {pack && <span className="pack-dot" aria-hidden="true" />}
+              {(pack || hasHdOverlay) && <span className="pack-dot" aria-hidden="true" />}
               {label}
+              {hasHdOverlay && <span className="hd-badge">HD</span>}
             </button>
           );
         })}

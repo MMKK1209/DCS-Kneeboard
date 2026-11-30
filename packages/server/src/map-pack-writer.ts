@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, open, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { latLonToTile } from '@dcs-efb/shared';
-import type { BoundingBox, MapPackTileFormat, TheaterInfo, TileSourceId } from '@dcs-efb/shared';
+import type { BoundingBox, MapPackRole, MapPackTileFormat, TheaterInfo, TileCoord, TileSourceId } from '@dcs-efb/shared';
 import { entries, localFile } from './http-files.js';
 import {
   PMTILES_HEADER_SIZE, PMTILES_MAGIC, PMTILES_ROOT_LIMIT, PMTILES_TILE_FORMATS, PMTILES_VERSION
@@ -17,8 +17,7 @@ const MAX_TILE_BYTES = 10 * 1024 * 1024;
 const FORMAT_BY_EXTENSION = {
   pbf: 'mvt', jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', avif: 'avif'
 } as const;
-type Coordinates = { z: number; x: number; y: number };
-type TileFile = Coordinates & { tileId: number; format: MapPackTileFormat; file: string; size: number };
+type TileFile = TileCoord & { tileId: number; format: MapPackTileFormat; file: string; size: number };
 type DirectoryEntry = { tileId: number; offset: number; length: number; runLength: number };
 type PackOptions = {
   dataDir: string;
@@ -27,9 +26,13 @@ type PackOptions = {
   minZoom: number;
   maxZoom: number;
   theater?: TheaterInfo;
+  bbox?: BoundingBox;
+  role?: MapPackRole;
+  tiles?: readonly TileCoord[];
+  expectedTileCount?: number;
 };
 
-function hilbertTileId({ z, x, y }: Coordinates): number {
+function hilbertTileId({ z, x, y }: TileCoord): number {
   let id = (4 ** z - 1) / 3;
   for (let bit = 2 ** z / 2; bit >= 1; bit /= 2) {
     const rx = (x & bit) === 0 ? 0 : 1;
@@ -46,12 +49,23 @@ function hilbertTileId({ z, x, y }: Coordinates): number {
   return id;
 }
 
-async function cachedTiles({ dataDir, source, minZoom, maxZoom, theater }: PackOptions): Promise<TileFile[]> {
+async function cachedTiles(options: PackOptions): Promise<TileFile[]> {
+  const { dataDir, source, minZoom, maxZoom, theater, tiles: exact } = options;
+  const bbox = options.bbox ?? (exact ? undefined : theater?.bbox);
+  const wanted = new Map<number, Map<number, Set<number>>>();
+  for (const { z, x, y } of exact ?? []) {
+    const columns = wanted.get(z) ?? new Map<number, Set<number>>();
+    const rows = columns.get(x) ?? new Set<number>();
+    rows.add(y);
+    columns.set(x, rows);
+    wanted.set(z, columns);
+  }
   const directory = path.join(dataDir, 'tile-cache', source);
   const found: TileFile[] = [];
   for (let z = minZoom; z <= maxZoom; z++) {
+    const columns = wanted.get(z);
+    if (exact && !columns) continue;
     const last = 2 ** z - 1;
-    const bbox = theater?.bbox;
     const nw = bbox ? latLonToTile(bbox.north, bbox.west, z) : { x: 0, y: 0 };
     const se = bbox ? latLonToTile(bbox.south, bbox.east, z) : { x: last, y: last };
     const zoomDir = path.join(directory, String(z));
@@ -59,13 +73,15 @@ async function cachedTiles({ dataDir, source, minZoom, maxZoom, theater }: PackO
       const x = Number(column.name);
       if (!column.isDirectory() || !Number.isInteger(x) || String(x) !== column.name
         || x < nw.x || x > se.x) continue;
+      const rows = columns?.get(x);
+      if (exact && !rows) continue;
       const columnDir = path.join(zoomDir, column.name);
       const tiles = new Map<number, TileFile>();
       for (const entry of (await entries(columnDir)).sort((a, b) => a.name.localeCompare(b.name))) {
         const match = /^(\d+)\.(pbf|jpe?g|png|webp|avif)$/i.exec(entry.name);
         if (!entry.isFile() || !match) continue;
         const y = Number(match[1]);
-        if (String(y) !== match[1] || y < nw.y || y > se.y) continue;
+        if (String(y) !== match[1] || y < nw.y || y > se.y || (rows && !rows.has(y))) continue;
         const format = FORMAT_BY_EXTENSION[match[2].toLowerCase() as keyof typeof FORMAT_BY_EXTENSION];
         if ((source === 'dark') !== (format === 'mvt')) continue;
         const preferred = source === 'topo' ? 'png' : 'jpeg';
@@ -126,7 +142,7 @@ function buildDirectories(records: DirectoryEntry[]) {
   }
 }
 
-function expandBounds(bbox: BoundingBox, { z, x, y }: Coordinates) {
+function expandBounds(bbox: BoundingBox, { z, x, y }: TileCoord) {
   const n = 2 ** z;
   const latitude = (row: number) => Math.atan(Math.sinh(Math.PI * (1 - 2 * row / n))) * 180 / Math.PI;
   bbox.west = Math.min(bbox.west, 360 * x / n - 180);
@@ -200,10 +216,14 @@ export async function writeMapPack(options: PackOptions): Promise<{ tileCount: n
       await spool.close();
     }
     if (!records.length) throw new Error('No nonempty tile payloads were found.');
-    const bounds = options.theater?.bbox ?? extent;
+    if (records.length < (options.expectedTileCount ?? 0)) {
+      throw new Error('The cache changed before the map pack could be written.');
+    }
+    const bounds = options.bbox ?? (options.tiles ? extent : options.theater?.bbox ?? extent);
     const metadata = gzipSync(JSON.stringify({
-      name: (options.theater?.name ?? 'Cached tiles') + ' ' + options.source,
+      name: (options.theater?.name ?? (options.bbox ? 'Target area' : 'Cached tiles')) + ' ' + options.source,
       efbLayerKind: options.source,
+      efbPackRole: options.role ?? 'base',
       bounds: [bounds.west, bounds.south, bounds.east, bounds.north],
       ...(format === 'mvt' ? { vector_layers: VECTOR_LAYERS.map(id => ({ id, fields: {} })) } : {})
     }));

@@ -3,7 +3,7 @@ import { lstat, open, rename, unlink, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import {
-  buildTheaterPackSummaries, humanizePackFilename, inferMapPackLayerKind, inferMapPackSchema,
+  buildTheaterPackSummaries, humanizePackFilename, inferMapPackLayerKind, inferMapPackRole, inferMapPackSchema,
   isValidBoundingBox, matchPackTheaters
 } from '@dcs-efb/shared';
 import type { EfbMapsConfig, MapPackCatalog, OfflineMapPack } from '@dcs-efb/shared';
@@ -68,6 +68,7 @@ async function readPack(filename: string, file: LocalFile): Promise<PackMetadata
       tileFormat, schema: inferMapPackSchema(tileFormat, vectorLayers),
       layerKind: inferMapPackLayerKind(filename, tileFormat, metadataName,
         typeof metadata.efbLayerKind === 'string' ? metadata.efbLayerKind : undefined),
+      role: inferMapPackRole(filename, minZoom, typeof metadata.efbPackRole === 'string' ? metadata.efbPackRole : undefined),
       minZoom, maxZoom, bbox: isValidBoundingBox(bbox) ? bbox : null, vectorLayers,
       attribution: typeof metadata.attribution === 'string' ? metadata.attribution : undefined,
       updatedAt: file.mtimeMs
@@ -124,10 +125,10 @@ export class MapPackService {
     const packs = files.map(file => ({
       ...file, theaterIds: matchPackTheaters(file.bbox, file.filename, theaters)
     }));
-    const { offlinePackOnly, selectedPacks } = this.config();
+    const { offlinePackOnly, selectedPacks, selectedOverlays } = this.config();
     return {
-      packs, offlinePackOnly, selectedPacks,
-      byTheater: buildTheaterPackSummaries(packs, theaters, selectedPacks),
+      packs, offlinePackOnly, selectedPacks, selectedOverlays,
+      byTheater: buildTheaterPackSummaries(packs, theaters, selectedPacks, selectedOverlays),
       mapsDirHint: 'data/maps'
     };
   }

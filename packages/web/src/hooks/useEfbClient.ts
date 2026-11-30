@@ -3,6 +3,7 @@ import {
   BUILTIN_THEATERS,
   buildTheaterPackSummaries,
   fallbackPacksFromPmtilesList,
+  resolveActiveOverlaysForLayer,
   type CacheCoverageReport,
   type ChecklistDocument,
   type ClientWsMessage,
@@ -52,6 +53,12 @@ export interface EfbClientApi {
   rescanMapPacks: () => Promise<{ ok: boolean; error?: string }>;
   setOfflinePackOnly: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>;
   selectMapPack: (theaterId: string, layer: TileSourceId, packId: string | null) => Promise<{ ok: boolean; error?: string }>;
+  toggleOverlayPack: (
+    theaterId: string,
+    layer: TileSourceId,
+    packId: string,
+    enabled: boolean
+  ) => Promise<{ ok: boolean; error?: string }>;
   deleteMapPack: (filename: string) => Promise<{ ok: boolean; error?: string }>;
   fetchChecklist: (id: string) => Promise<ChecklistDocument | null>;
 }
@@ -69,6 +76,7 @@ export function useEfbClient(): EfbClientApi {
     packs: [],
     offlinePackOnly: false,
     selectedPacks: {},
+    selectedOverlays: {},
     byTheater: buildTheaterPackSummaries([], BUILTIN_THEATERS),
     mapsDirHint: 'data/maps'
   }));
@@ -481,7 +489,7 @@ export function useEfbClient(): EfbClientApi {
       setMapPackCatalog((prev) => ({
         ...prev,
         selectedPacks: nextSelected,
-        byTheater: buildTheaterPackSummaries(prev.packs, theatersRef.current, nextSelected)
+        byTheater: buildTheaterPackSummaries(prev.packs, theatersRef.current, nextSelected, prev.selectedOverlays)
       }));
 
       if (!backendOnline || !isHttpOrigin) {
@@ -504,6 +512,66 @@ export function useEfbClient(): EfbClientApi {
         }
         const body = await res.json().catch(() => ({}));
         return { ok: false, error: body.error ?? `保存离线包选择失败 (${res.status})` };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : '网络请求失败' };
+      }
+    },
+    [backendOnline, isHttpOrigin]
+  );
+
+  const toggleOverlayPack = useCallback(
+    async (
+      theaterId: string,
+      layer: TileSourceId,
+      packId: string,
+      enabled: boolean
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const current = mapPackCatalogRef.current;
+      const currentActive = resolveActiveOverlaysForLayer(
+        current.packs,
+        theaterId,
+        layer,
+        current.selectedOverlays
+      ).map((p) => p.id);
+      const nextSet = new Set(currentActive);
+      if (enabled) nextSet.add(packId);
+      else nextSet.delete(packId);
+
+      const nextSelectedOverlays: Record<string, Partial<Record<TileSourceId, string[]>>> = {
+        ...(current.selectedOverlays ?? {}),
+        [theaterId]: {
+          ...(current.selectedOverlays?.[theaterId] ?? {}),
+          [layer]: [...nextSet]
+        }
+      };
+
+      setMapPackCatalog((prev) => ({
+        ...prev,
+        selectedOverlays: nextSelectedOverlays,
+        byTheater: buildTheaterPackSummaries(prev.packs, theatersRef.current, prev.selectedPacks, nextSelectedOverlays)
+      }));
+
+      if (!backendOnline || !isHttpOrigin) {
+        return { ok: true };
+      }
+      try {
+        const res = await fetch('/api/map-packs/config', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ selectedOverlays: nextSelectedOverlays })
+        });
+        if (res.ok) {
+          const catalog = (await res.json()) as MapPackCatalog;
+          setMapPacksApiSupported(true);
+          setMapPackCatalog(catalog);
+          return { ok: true };
+        }
+        if (res.status === 404 || res.status === 400) {
+          // Graceful local fallback before backend supports selectedOverlays
+          return { ok: true };
+        }
+        const body = await res.json().catch(() => ({}));
+        return { ok: false, error: body.error ?? `保存高清叠加包配置失败 (${res.status})` };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : '网络请求失败' };
       }
@@ -615,6 +683,7 @@ export function useEfbClient(): EfbClientApi {
     rescanMapPacks,
     setOfflinePackOnly,
     selectMapPack,
+    toggleOverlayPack,
     deleteMapPack,
     fetchChecklist
   };

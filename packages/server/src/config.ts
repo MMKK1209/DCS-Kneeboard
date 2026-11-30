@@ -3,7 +3,9 @@ import path from 'node:path';
 import type { EfbConfig, EfbMapsConfig } from '@dcs-efb/shared';
 import { atomicWrite, HttpError, object, safeName } from './http-files.js';
 
-type ServerConfig = EfbConfig & { maps: EfbMapsConfig };
+type ServerConfig = EfbConfig & {
+  maps: EfbMapsConfig & Required<Pick<EfbMapsConfig, 'selectedOverlays'>>;
+};
 
 const defaults: ServerConfig = {
   server: { host: '0.0.0.0', port: 8420, udpPort: 42069 },
@@ -22,23 +24,34 @@ const defaults: ServerConfig = {
     }
   },
   library: { syncDcsKneeboard: true, dcsSavedGamesPath: '' },
-  maps: { offlinePackOnly: false, selectedPacks: {} }
+  maps: { offlinePackOnly: false, selectedPacks: {}, selectedOverlays: {} }
 };
 
-function selectedPacks(value: unknown): EfbMapsConfig['selectedPacks'] {
+function isPackFilename(value: unknown): value is string {
+  return typeof value === 'string' && safeName(value) && /\.pmtiles$/i.test(value);
+}
+
+function mapSelections(value: unknown, overlays: boolean) {
   if (!object(value)) throw new HttpError(400, 'INVALID_CONFIG');
+  const result: Record<string, Record<string, string | string[]>> = {};
   for (const [theater, layers] of Object.entries(value)) {
     if (!safeName(theater) || Object.hasOwn(Object.prototype, theater) || !object(layers)) {
       throw new HttpError(400, 'INVALID_CONFIG');
     }
-    for (const [layer, filename] of Object.entries(layers)) {
-      if (!['dark', 'satellite', 'topo'].includes(layer) || typeof filename !== 'string'
-        || !safeName(filename) || !/\.pmtiles$/i.test(filename)) {
+    const selections: Record<string, string | string[]> = {};
+    for (const [layer, selection] of Object.entries(layers)) {
+      if (!['dark', 'satellite', 'topo'].includes(layer)) throw new HttpError(400, 'INVALID_CONFIG');
+      if (overlays && Array.isArray(selection) && selection.every(isPackFilename)) {
+        selections[layer] = [...new Set(selection)];
+      } else if (!overlays && isPackFilename(selection)) {
+        selections[layer] = selection;
+      } else {
         throw new HttpError(400, 'INVALID_CONFIG');
       }
     }
+    result[theater] = selections;
   }
-  return value as EfbMapsConfig['selectedPacks'];
+  return result;
 }
 
 function merge(base: unknown, patch: unknown, section = ''): unknown {
@@ -47,8 +60,8 @@ function merge(base: unknown, patch: unknown, section = ''): unknown {
     const result = { ...base };
     for (const [key, value] of Object.entries(patch)) {
       if (!Object.hasOwn(base, key)) throw new HttpError(400, 'INVALID_CONFIG');
-      result[key] = section === 'maps' && key === 'selectedPacks'
-        ? selectedPacks(value)
+      result[key] = section === 'maps' && (key === 'selectedPacks' || key === 'selectedOverlays')
+        ? mapSelections(value, key === 'selectedOverlays')
         : merge(base[key], value, section ? section + '.' + key : key);
     }
     return result;

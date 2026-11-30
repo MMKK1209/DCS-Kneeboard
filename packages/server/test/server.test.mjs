@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { BUILTIN_THEATERS, DEFAULT_AIRFIELD_HD_RINGS, enumerateAirfieldHdTiles, enumerateTiles } from '@dcs-efb/shared';
 import { WebSocket } from 'ws';
 import { startServer } from '../dist/index.js';
 import { StateHub } from '../dist/state-hub.js';
@@ -61,12 +62,20 @@ async function fixture(t, options = {}) {
   return { server, get, put, dataDir, workDir };
 }
 
-function pmtilesFixture({ tileType = 1, compression = 2, bounds = [37.2, 41.2, 44.3, 45.1], metadata = {} } = {}) {
+function pmtilesFixture({ tileType = 1, compression = 2, bounds = [37.2, 41.2, 44.3, 45.1], minZoom = 1, metadata = {} } = {}) {
   const tile = tileType === 1 ? mvtTile : Buffer.from('ffd8ffd9', 'hex');
-  // Two entries for TileIDs 1 and 5, with consecutive tile offsets.
-  const directory = Buffer.from([2, 1, 4, 1, 1, tile.length, tile.length, 1, 0]);
+  const directory = [2];
+  // The first tile at minZoom and the next zoom, with consecutive payload offsets.
+  for (let value of [(4 ** minZoom - 1) / 3, 4 ** minZoom]) {
+    while (value >= 128) {
+      directory.push(value % 128 + 128);
+      value = Math.floor(value / 128);
+    }
+    directory.push(value);
+  }
+  directory.push(1, 1, tile.length, tile.length, 1, 0);
   const encode = bytes => compression === 2 ? gzipSync(bytes) : bytes;
-  const root = encode(directory);
+  const root = encode(Buffer.from(directory));
   const json = encode(Buffer.from(JSON.stringify(metadata)));
   const header = Buffer.alloc(127);
   header.write('PMTiles');
@@ -74,7 +83,7 @@ function pmtilesFixture({ tileType = 1, compression = 2, bounds = [37.2, 41.2, 4
   const tileOffset = header.length + root.length + json.length;
   const fields = [127, root.length, 127 + root.length, json.length, tileOffset, 0, tileOffset, 2 * tile.length, 2, 2, 2];
   for (const [index, value] of fields.entries()) header.writeBigUInt64LE(BigInt(value), 8 + index * 8);
-  header.set([1, compression, 1, tileType, 1, 2], 96);
+  header.set([1, compression, 1, tileType, minZoom, minZoom + 1], 96);
   for (const [index, value] of bounds.entries()) header.writeInt32LE(Math.round(value * 1e7), 102 + index * 4);
   return Buffer.concat([header, root, json, tile, tile]);
 }
@@ -309,7 +318,7 @@ test('catalogs valid PMTiles metadata and ignores corrupt files without breaking
   assert.deepEqual(caucasus, {
     id: 'caucasus dark.pmtiles', filename: 'caucasus dark.pmtiles', name: 'Caucasus vector',
     url: '/api/pmtiles/caucasus%20dark.pmtiles', sizeBytes: open.length, tileFormat: 'mvt',
-    schema: 'openmaptiles', layerKind: 'dark', theaterIds: ['Caucasus'], minZoom: 1, maxZoom: 2,
+    schema: 'openmaptiles', layerKind: 'dark', role: 'base', theaterIds: ['Caucasus'], minZoom: 1, maxZoom: 2,
     bbox: { west: 37.2, south: 41.2, east: 44.3, north: 45.1 },
     vectorLayers: ['water', 'transportation', 'landcover'], attribution: 'Test data', updatedAt: caucasus.updatedAt
   });
@@ -352,7 +361,8 @@ test('persists per-theater pack selections and rejects invalid map settings on e
   const { selectedPacks, offlinePackOnly, byTheater } = await first.json();
   assert.deepEqual({ selectedPacks, offlinePackOnly }, requested);
   assert.equal(byTheater[0].activePackIds.dark, 'chosen.pmtiles');
-  assert.deepEqual(JSON.parse(await readFile(path.join(dataDir, 'config.json'), 'utf8')).maps, requested);
+  assert.deepEqual(JSON.parse(await readFile(path.join(dataDir, 'config.json'), 'utf8')).maps,
+    { ...requested, selectedOverlays: {} });
   const restarted = await startServer({ dataDir, host: '127.0.0.1', port: 0, udpPort: 0 });
   try {
     const reread = await (await fetch('http://127.0.0.1:' + restarted.port + '/api/map-packs')).json();
@@ -363,7 +373,7 @@ test('persists per-theater pack selections and rejects invalid map settings on e
   }
   const clear = await get('/api/config', patch({ maps: { selectedPacks: {} } }));
   assert.equal(clear.status, 200);
-  assert.deepEqual((await clear.json()).maps, { offlinePackOnly: true, selectedPacks: {} });
+  assert.deepEqual((await clear.json()).maps, { offlinePackOnly: true, selectedPacks: {}, selectedOverlays: {} });
   for (const invalid of [
     { offlinePackOnly: 'true' }, { selectedPacks: [] }, { selectedPacks: { Caucasus: null } },
     { selectedPacks: { Caucasus: { invalid: 'chosen.pmtiles' } } },
@@ -374,7 +384,72 @@ test('persists per-theater pack selections and rejects invalid map settings on e
     assert.equal((await get('/api/map-packs/config', patch(invalid))).status, 400);
     assert.equal((await get('/api/config', patch({ maps: invalid }))).status, 400);
   }
-  assert.deepEqual((await (await get('/api/config')).json()).maps, { offlinePackOnly: true, selectedPacks: {} });
+  assert.deepEqual((await (await get('/api/config')).json()).maps,
+    { offlinePackOnly: true, selectedPacks: {}, selectedOverlays: {} });
+});
+
+test('categorizes base and overlay packs and infers the role of older high-zoom packs', async t => {
+  const { get, put } = await fixture(t);
+  await put('maps/region.pmtiles', pmtilesFixture({ minZoom: 12, metadata: { efbPackRole: 'base' } }));
+  await put('maps/sector-a.pmtiles', pmtilesFixture({ metadata: { efbPackRole: 'overlay' } }));
+  await put('maps/sector-b.pmtiles', pmtilesFixture({ minZoom: 12 }));
+  const catalog = await (await get('/api/map-packs')).json();
+  assert.deepEqual(catalog.packs.map(pack => [pack.id, pack.role]), [
+    ['region.pmtiles', 'base'], ['sector-a.pmtiles', 'overlay'], ['sector-b.pmtiles', 'overlay']
+  ]);
+  const caucasus = catalog.byTheater.find(theater => theater.theaterId === 'Caucasus');
+  assert.deepEqual(caucasus.packsByLayer.dark.map(pack => pack.id), ['region.pmtiles']);
+  assert.deepEqual(caucasus.overlaysByLayer.dark.map(pack => pack.id), ['sector-a.pmtiles', 'sector-b.pmtiles']);
+  assert.deepEqual(caucasus.activeOverlayIds.dark, ['sector-a.pmtiles', 'sector-b.pmtiles']);
+});
+
+test('persists explicit overlay lists including disabled layers and clears references on delete', async t => {
+  const { get, put, dataDir } = await fixture(t);
+  await put('maps/remove-overlay.pmtiles', pmtilesFixture({ minZoom: 12 }));
+  await put('maps/fallback-overlay.pmtiles', pmtilesFixture({ minZoom: 12 }));
+  const saved = await get('/api/map-packs/config', patch({ selectedOverlays: {
+    Caucasus: { dark: ['remove-overlay.pmtiles', 'remove-overlay.pmtiles'], satellite: [] },
+    Sinai: { dark: [] }
+  } }));
+  assert.equal(saved.status, 200);
+  const first = await saved.json();
+  assert.deepEqual(first.selectedOverlays, {
+    Caucasus: { dark: ['remove-overlay.pmtiles'], satellite: [] }, Sinai: { dark: [] }
+  });
+  assert.deepEqual(first.byTheater[0].activeOverlayIds.dark, ['remove-overlay.pmtiles']);
+
+  const selectedOverlays = { ...first.selectedOverlays, FutureTheater: {
+    topo: ['remove-overlay.pmtiles', 'future.pmtiles']
+  } };
+  const updated = await get('/api/config', patch({ maps: { selectedOverlays } }));
+  assert.equal(updated.status, 200);
+  assert.deepEqual((await updated.json()).maps.selectedOverlays, selectedOverlays);
+  assert.deepEqual(JSON.parse(await readFile(path.join(dataDir, 'config.json'), 'utf8')).maps.selectedOverlays, selectedOverlays);
+  const restarted = await startServer({ dataDir, host: '127.0.0.1', port: 0, udpPort: 0 });
+  try {
+    const reread = await (await fetch('http://127.0.0.1:' + restarted.port + '/api/map-packs')).json();
+    assert.deepEqual(reread.selectedOverlays, selectedOverlays);
+  } finally {
+    await restarted.close();
+  }
+  for (const invalid of [
+    [], { Caucasus: [] }, { '': { dark: [] } }, { Caucasus: { street: [] } },
+    { Caucasus: { dark: 'remove-overlay.pmtiles' } }, { Caucasus: { topo: ['../outside.pmtiles'] } },
+    { Caucasus: { dark: ['plain.txt', {}] } }
+  ]) {
+    assert.equal((await get('/api/map-packs/config', patch({ selectedOverlays: invalid }))).status, 400);
+    assert.equal((await get('/api/config', patch({ maps: { selectedOverlays: invalid } }))).status, 400);
+  }
+  const removed = await get('/api/map-packs/remove-overlay.pmtiles', { method: 'DELETE' });
+  assert.equal(removed.status, 200);
+  const final = await removed.json();
+  assert.deepEqual(final.selectedOverlays, {
+    Caucasus: { dark: [], satellite: [] }, Sinai: { dark: [] }, FutureTheater: { topo: ['future.pmtiles'] }
+  });
+  assert.deepEqual(final.byTheater[0].activeOverlayIds, {});
+  assert.equal(final.byTheater[0].overlaysByLayer.dark[0].filename, 'fallback-overlay.pmtiles');
+  assert.deepEqual(JSON.parse(await readFile(path.join(dataDir, 'config.json'), 'utf8')).maps.selectedOverlays,
+    final.selectedOverlays);
 });
 
 test('serves only cached tiles in offline-pack mode on the ground and rejects prefetch', async t => {
@@ -468,6 +543,7 @@ test('pack-map converts cached MVT tiles into a searchable, range-readable PMTil
 
   const { packs: [pack] } = await (await get('/api/map-packs/rescan', { method: 'POST' })).json();
   assert.equal(pack.filename, 'test dark.pmtiles');
+  assert.equal(pack.role, 'base');
   assert.deepEqual([pack.tileFormat, pack.schema, pack.layerKind, pack.minZoom, pack.maxZoom],
     ['mvt', 'openmaptiles', 'dark', 1, 1]);
   assert.ok(pack.vectorLayers.includes('transportation'));
@@ -501,7 +577,7 @@ test('pack-map online mode uses the configured tile endpoint and reuses cached t
   t.after(() => new Promise(resolve => upstream.close(resolve)));
   const { get, put, workDir } = await fixture(t);
   await put('tile-cache/dark/0/0/0.pbf', mvtTile);
-  await put('config.json', JSON.stringify({ tiles: { sources: { dark:
+  await put('config.json', JSON.stringify({ maps: { offlinePackOnly: true }, tiles: { sources: { dark:
     'http://127.0.0.1:' + upstream.address().port + '/{z}/{x}/{y}.pbf'
   } } }));
   const { stdout } = await runPack(workDir, '--theater=Caucasus', '--minZoom=0', '--maxZoom=1');
@@ -510,9 +586,95 @@ test('pack-map online mode uses the configured tile endpoint and reuses cached t
   const { packs: [pack] } = await (await get('/api/map-packs')).json();
   assert.equal(pack.filename, 'caucasus-dark.pmtiles');
   assert.deepEqual(pack.theaterIds, ['Caucasus']);
-  await put('config.json', JSON.stringify({ maps: { offlinePackOnly: true } }));
-  await assert.rejects(runPack(workDir, '--theater=Caucasus', '--minZoom=0', '--maxZoom=1'), /OFFLINE_PACK_ONLY/);
-  assert.deepEqual(calls, ['/1/1/0.pbf']);
+});
+
+test('airfields-hd clips to the shared airport tiles, retries a 503 and cleans only new downloads', async t => {
+  const calls = [];
+  const upstream = createServer((request, response) => {
+    calls.push(request.url);
+    if (calls.length === 1) {
+      response.writeHead(503).end();
+      return;
+    }
+    response.writeHead(200, { 'Content-Type': 'application/vnd.mapbox-vector-tile' }).end(mvtTile);
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  const { get, put, workDir, dataDir } = await fixture(t);
+  const theater = BUILTIN_THEATERS.find(theater => theater.id === 'Caucasus');
+  assert.equal(theater.airfields.length, 21);
+  const hdTiles = enumerateAirfieldHdTiles(theater.airfields, DEFAULT_AIRFIELD_HD_RINGS);
+  const key = ({ z, x, y }) => z + '/' + x + '/' + y;
+  const zoom12 = hdTiles.filter(tile => tile.z === 12);
+  const ringKeys = new Set(zoom12.map(key));
+  const unrelated = enumerateTiles(theater.bbox, 12, 12).find(tile => !ringKeys.has(key(tile)));
+  const higherZoom = hdTiles.find(tile => tile.z === 13);
+  const uncached = zoom12[0];
+  const cacheName = tile => 'tile-cache/dark/' + key(tile) + '.pbf';
+  const otherPayload = Buffer.concat([mvtTile, Buffer.from([8, 1])]);
+  for (const tile of zoom12.slice(1)) await put(cacheName(tile), mvtTile);
+  const unrelatedFile = await put(cacheName(unrelated), otherPayload);
+  const highZoomFile = await put(cacheName(higherZoom), otherPayload);
+  await put('config.json', JSON.stringify({ maps: { offlinePackOnly: true },
+    tiles: { sources: { dark: 'http://127.0.0.1:' + upstream.address().port + '/{z}/{x}/{y}.pbf' } } }));
+
+  const args = ['--preset=airfields-hd', '--theater=Caucasus', '--maxZoom=12'];
+  const cached = await runPack(workDir, ...args, '--from-cache', '--out=data/maps/cached-hd.pmtiles');
+  assert.match(cached.stdout, new RegExp('Wrote ' + (zoom12.length - 1) + ' tiles'));
+  assert.deepEqual(calls, []);
+  const online = await runPack(workDir, ...args, '--concurrency=3', '--rate=50', '--clean-cache');
+  assert.match(online.stdout, new RegExp('Wrote ' + zoom12.length + ' tiles'));
+  assert.match(online.stdout, /Removed 1 newly downloaded cache tiles/);
+  assert.deepEqual(calls, ['/' + key(uncached) + '.pbf', '/' + key(uncached) + '.pbf']);
+  await assert.rejects(readFile(path.join(dataDir, cacheName(uncached))), { code: 'ENOENT' });
+  assert.deepEqual(await readFile(path.join(dataDir, cacheName(zoom12[1]))), mvtTile);
+  assert.deepEqual(await readFile(unrelatedFile), otherPayload);
+  assert.deepEqual(await readFile(highZoomFile), otherPayload);
+
+  const catalog = await (await get('/api/map-packs')).json();
+  const pack = catalog.packs.find(pack => pack.filename === 'caucasus-dark-airfields-hd.pmtiles');
+  assert.deepEqual([pack.role, pack.minZoom, pack.maxZoom], ['overlay', 12, 12]);
+  const headerResponse = await get(pack.url, { headers: { Range: 'bytes=0-126' } });
+  assert.equal(headerResponse.status, 206);
+  const header = Buffer.from(await headerResponse.arrayBuffer());
+  assert.equal(header.readBigUInt64LE(72), BigInt(zoom12.length));
+  assert.equal(header.readBigUInt64LE(64), BigInt(zoom12.length * mvtTile.length));
+  const offset = Number(header.readBigUInt64LE(24));
+  const length = Number(header.readBigUInt64LE(32));
+  const metadata = await get(pack.url, { headers: { Range: 'bytes=' + offset + '-' + (offset + length - 1) } });
+  assert.equal(metadata.status, 206);
+  assert.equal(JSON.parse(gunzipSync(Buffer.from(await metadata.arrayBuffer()))).efbPackRole, 'overlay');
+});
+
+test('target bbox packs preserve bounds and publish partial results only when requested', async t => {
+  const calls = [];
+  const upstream = createServer((request, response) => {
+    calls.push(request.url);
+    if (request.url === '/2/1/1.pbf') {
+      response.writeHead(404).end();
+    } else {
+      response.writeHead(200, { 'Content-Type': 'application/vnd.mapbox-vector-tile' }).end(mvtTile);
+    }
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  const { get, put, workDir, dataDir } = await fixture(t);
+  await put('tile-cache/dark/2/0/0.pbf', mvtTile);
+  await put('config.json', JSON.stringify({ tiles: { sources: {
+    dark: 'http://127.0.0.1:' + upstream.address().port + '/{z}/{x}/{y}.pbf'
+  } } }));
+  const args = ['--bbox=-0.1,1,0.1,2', '--minZoom=2', '--maxZoom=2',
+    '--role=overlay', '--out=data/maps/target.pmtiles', '--concurrency=1', '--rate=50'];
+  await assert.rejects(runPack(workDir, ...args, '--clean-cache'), /1 tiles missing/);
+  assert.deepEqual((await (await get('/api/map-packs')).json()).packs, []);
+  assert.deepEqual(await readFile(path.join(dataDir, 'tile-cache/dark/2/2/1.pbf')), mvtTile);
+  const { stdout, stderr } = await runPack(workDir, ...args, '--allow-partial');
+  assert.match(stdout, /Wrote 1 tiles/);
+  assert.match(stderr, /Packing with 1 missing tiles/);
+  assert.deepEqual(calls, ['/2/1/1.pbf', '/2/2/1.pbf', '/2/1/1.pbf']);
+  const { packs: [pack] } = await (await get('/api/map-packs')).json();
+  assert.equal(pack.role, 'overlay');
+  assert.deepEqual(pack.bbox, { west: -0.1, south: 1, east: 0.1, north: 2 });
 });
 
 test('persists nested config patches and serves local kneeboard and theater overlays', async t => {

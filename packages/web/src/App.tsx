@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   findTheaterById,
+  resolveActiveOverlaysForLayer,
   resolveActivePackForLayer,
   type BoundingBox,
   type OfflineMapPack,
@@ -27,7 +28,7 @@ export function App() {
     [client.theaters, client.activeTheaterId]
   );
 
-  // Resolve active local .pmtiles offline map packs per layer for the current theater
+  // Resolve active local .pmtiles base packs and HD overlay packs per layer for the current theater
   const activePacksByLayer = useMemo<Partial<Record<TileSourceId, OfflineMapPack>>>(() => {
     const resolved: Partial<Record<TileSourceId, OfflineMapPack>> = {};
     for (const layer of ['dark', 'satellite', 'topo'] as TileSourceId[]) {
@@ -41,6 +42,20 @@ export function App() {
     }
     return resolved;
   }, [client.mapPackCatalog.packs, client.mapPackCatalog.selectedPacks, activeTheater.id]);
+
+  const activeOverlaysByLayer = useMemo<Partial<Record<TileSourceId, OfflineMapPack[]>>>(() => {
+    const resolved: Partial<Record<TileSourceId, OfflineMapPack[]>> = {};
+    for (const layer of ['dark', 'satellite', 'topo'] as TileSourceId[]) {
+      const overlays = resolveActiveOverlaysForLayer(
+        client.mapPackCatalog.packs,
+        activeTheater.id,
+        layer,
+        client.mapPackCatalog.selectedOverlays
+      );
+      if (overlays.length > 0) resolved[layer] = overlays;
+    }
+    return resolved;
+  }, [client.mapPackCatalog.packs, client.mapPackCatalog.selectedOverlays, activeTheater.id]);
 
   return (
     <TabletShell
@@ -70,6 +85,7 @@ export function App() {
           bullseye={client.snapshot.bullseye}
           markers={client.snapshot.markers}
           activePacksByLayer={activePacksByLayer}
+          activeOverlaysByLayer={activeOverlaysByLayer}
           onAddMarker={client.addMarker}
           onRemoveMarker={client.removeMarker}
           onSetBullseye={client.setBullseye}
@@ -106,6 +122,7 @@ export function App() {
           onRescanMapPacks={client.rescanMapPacks}
           onSetOfflinePackOnly={client.setOfflinePackOnly}
           onSelectMapPack={client.selectMapPack}
+          onToggleOverlayPack={client.toggleOverlayPack}
           onDeleteMapPack={client.deleteMapPack}
           onStartPrefetch={client.startPrefetch}
           onCancelPrefetch={client.cancelPrefetch}

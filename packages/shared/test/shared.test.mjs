@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BUILTIN_THEATERS,
+  DEFAULT_AIRFIELD_HD_RINGS,
   buildTheaterPackSummaries,
   computeBra,
+  enumerateAirfieldHdTiles,
   enumerateTiles,
   estimateTileCount,
   fallbackPacksFromPmtilesList,
@@ -12,10 +14,12 @@ import {
   formatDurationHm,
   formatF16DedCoords,
   inferMapPackLayerKind,
+  inferMapPackRole,
   inferMapPackSchema,
   kgToLbs,
   matchPackTheaters,
   normalizeF16Stations,
+  resolveActiveOverlaysForLayer,
   resolveActivePackForLayer
 } from '../dist/index.js';
 
@@ -66,13 +70,25 @@ test('normalizeF16Stations normalizes 11 pylons and aligns HTS (5L) and TGP (5R)
   assert.equal(stations[10].shortLabel, 'TGP LTN');
 });
 
-test('BUILTIN_THEATERS includes Caucasus and Sinai with calibrated airfields', () => {
+test('BUILTIN_THEATERS includes all 21 Caucasus and 56 Sinai calibrated airfields', () => {
   const caucasus = findTheaterById('Caucasus');
   const sinai = findTheaterById('Sinai');
   assert.equal(caucasus.id, 'Caucasus');
   assert.equal(sinai.id, 'Sinai');
-  assert.ok(caucasus.airfields.length >= 10);
-  assert.ok(sinai.airfields.length >= 10);
+  assert.equal(caucasus.airfields.length, 21);
+  assert.equal(sinai.airfields.length, 56);
+  // Every airfield coordinate must sit inside its theater bbox
+  for (const theater of [caucasus, sinai]) {
+    for (const af of theater.airfields) {
+      assert.ok(
+        af.lon >= theater.bbox.west &&
+          af.lon <= theater.bbox.east &&
+          af.lat >= theater.bbox.south &&
+          af.lat <= theater.bbox.north,
+        `${theater.id} airfield ${af.name} (${af.lat}, ${af.lon}) outside bbox`
+      );
+    }
+  }
 });
 
 test('tile count estimation matches enumerated tile array length', () => {
@@ -125,4 +141,51 @@ test('map pack helpers infer schemas, layers, theater matches, and active select
   assert.equal(caucasusSummary?.ready, true);
   assert.equal(caucasusSummary?.activePackIds.satellite, 'caucasus-satellite.pmtiles');
   assert.equal(caucasusSummary?.activePackIds.dark, 'world-dark.pmtiles');
+
+  // Scheme B two-layer base + HD overlay resolution
+  assert.equal(inferMapPackRole('caucasus-satellite.pmtiles', 6), 'base');
+  assert.equal(inferMapPackRole('caucasus-satellite-airfields-hd.pmtiles', 12), 'overlay');
+  assert.equal(inferMapPackRole('custom-target-hd.pmtiles', 10), 'overlay');
+  assert.equal(inferMapPackRole('custom.pmtiles', 12, 'base'), 'base');
+
+  const layeredPacks = [
+    ...packs,
+    {
+      id: 'caucasus-satellite-airfields-hd.pmtiles',
+      filename: 'caucasus-satellite-airfields-hd.pmtiles',
+      name: 'Caucasus Airfields HD',
+      url: '/api/pmtiles/caucasus-satellite-airfields-hd.pmtiles',
+      sizeBytes: 75_000_000,
+      tileFormat: 'jpeg',
+      schema: 'raster',
+      layerKind: 'satellite',
+      role: 'overlay',
+      theaterIds: ['Caucasus'],
+      minZoom: 12,
+      maxZoom: 15,
+      bbox: findTheaterById('Caucasus').bbox,
+      vectorLayers: [],
+      updatedAt: 0
+    }
+  ];
+  // Base resolver must keep picking base pack, never an overlay pack
+  assert.equal(
+    resolveActivePackForLayer(layeredPacks, 'Caucasus', 'satellite')?.id,
+    'caucasus-satellite.pmtiles'
+  );
+  // Overlay resolver auto-activates matching overlays unless explicitly cleared
+  assert.deepEqual(
+    resolveActiveOverlaysForLayer(layeredPacks, 'Caucasus', 'satellite').map((p) => p.id),
+    ['caucasus-satellite-airfields-hd.pmtiles']
+  );
+  assert.deepEqual(
+    resolveActiveOverlaysForLayer(layeredPacks, 'Caucasus', 'satellite', { Caucasus: { satellite: [] } }),
+    []
+  );
+
+  // Airfield HD tile enumerator deduplicates overlapping airfields cleanly
+  const caucasusHdTiles = enumerateAirfieldHdTiles(findTheaterById('Caucasus').airfields, DEFAULT_AIRFIELD_HD_RINGS);
+  assert.ok(caucasusHdTiles.length > 1000 && caucasusHdTiles.length < 10000);
+  const sinaiHdTiles = enumerateAirfieldHdTiles(findTheaterById('Sinai').airfields, DEFAULT_AIRFIELD_HD_RINGS);
+  assert.ok(sinaiHdTiles.length > 2000 && sinaiHdTiles.length < 20000);
 });

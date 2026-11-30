@@ -4,7 +4,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ProxyAgent } from 'undici';
 import { BUILTIN_THEATERS, enumerateTiles, estimateTileCount } from '@dcs-efb/shared';
-import type { CacheCoverageReport, EfbConfig, PrefetchProgress, PrefetchRequest, TileSourceId } from '@dcs-efb/shared';
+import type { CacheCoverageReport, EfbConfig, PrefetchProgress, PrefetchRequest, TileCoord, TileSourceId } from '@dcs-efb/shared';
 import { atomicWrite, entries, HttpError, localFile, mime, number, object, safeName, sendFile } from './http-files.js';
 import type { StateHub } from './state-hub.js';
 
@@ -15,11 +15,22 @@ const maxTileBytes = 10 * 1024 * 1024;
 const imageExtensions: Record<string, string> = {
   'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/avif': '.avif'
 };
-type Tile = { source: TileSourceId; z: number; x: number; y: number };
+type Tile = TileCoord & { source: TileSourceId };
 type Download = { file: { path: string; size: number }; contentType: string };
 type Job = { controller: AbortController; progress: PrefetchProgress };
 type TileFetch = typeof fetch;
+type RequestPacer = (signal: AbortSignal) => Promise<void>;
 type NetworkBlock = 'OFFLINE_LOCK_ACTIVE' | 'OFFLINE_PACK_ONLY';
+
+class UpstreamTileError extends HttpError {
+  constructor(readonly upstreamStatus: number) {
+    super(502, 'UPSTREAM_TILE_UNAVAILABLE');
+  }
+}
+
+function packFormatMatches(tile: Tile, extension: string): boolean {
+  return (tile.source === 'dark') === (extension === '.pbf');
+}
 
 function isSource(value: unknown): value is TileSourceId {
   return sources.some(source => source === value);
@@ -74,12 +85,21 @@ export class TileProxy {
     return path.join(this.cacheDir, source, String(z), String(x), String(y));
   }
 
-  private async cached(tile: Tile): Promise<Download | null> {
+  private async cached(tile: Tile, forPack = false): Promise<Download | null> {
     for (const extension of new Set([defaultExtension[tile.source], ...extensions])) {
+      if (forPack && !packFormatMatches(tile, extension)) continue;
       const file = await localFile(this.cacheDir, this.baseName(tile) + extension);
-      if (file) return { file, contentType: mime('tile' + extension) };
+      if (file && (!forPack || file.size > 0)) return { file, contentType: mime('tile' + extension) };
     }
     return null;
+  }
+
+  async getPackTile(source: TileSourceId, coordinates: TileCoord, pace: RequestPacer) {
+    const tile = { source, ...coordinates };
+    const cached = await this.cached(tile, true);
+    if (cached) return { ...cached, fromCache: true };
+    const downloaded = await this.fetchAndStore(tile, this.baseName(tile), undefined, pace);
+    return { ...downloaded, fromCache: false };
   }
 
   private download(tile: Tile, signal?: AbortSignal): Promise<Download> {
@@ -112,10 +132,11 @@ export class TileProxy {
     this.cancel();
   }
 
-  private async fetchAndStore(tile: Tile, key: string, jobSignal?: AbortSignal): Promise<Download> {
+  private async fetchAndStore(tile: Tile, key: string, jobSignal?: AbortSignal, pace?: RequestPacer): Promise<Download> {
     const controller = new AbortController();
     this.outbound.add(controller);
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000), ...(jobSignal ? [jobSignal] : [])]);
+    const job = AbortSignal.any([controller.signal, ...(jobSignal ? [jobSignal] : [])]);
+    let signal = pace ? job : AbortSignal.any([job, AbortSignal.timeout(15000)]);
     try {
       const config = this.config();
       let url = new URL(config.sources[tile.source].replaceAll('{z}', String(tile.z))
@@ -133,12 +154,16 @@ export class TileProxy {
           this.agents.set(config.httpProxy, dispatcher);
         }
       }
-      const options = { dispatcher, signal, redirect: 'manual' as const,
+      const options = { dispatcher, redirect: 'manual' as const,
         headers: { 'User-Agent': 'DCS-Kneeboard-EFB/0.1.0 (local flight bag and user-requested offline tile cache)' } };
       for (let redirects = 0; redirects <= 4; redirects++) {
+        if (pace) {
+          await pace(job);
+          signal = AbortSignal.any([job, AbortSignal.timeout(15000)]);
+        }
         this.assertNetworkAllowed();
         signal.throwIfAborted();
-        const upstream = await this.fetchTile(url, options);
+        const upstream = await this.fetchTile(url, { ...options, signal });
         const location = upstream.headers.get('location');
         if ([301, 302, 303, 307, 308].includes(upstream.status) && location) {
           await upstream.body?.cancel();
@@ -149,8 +174,9 @@ export class TileProxy {
         const upstreamType = upstream.headers.get('content-type')?.split(';')[0].toLowerCase() ?? '';
         const extension = imageExtensions[upstreamType]
           ?? (tile.source === 'dark' && /(?:protobuf|vector-tile|octet-stream)/.test(upstreamType) ? '.pbf' : null);
-        if (!extension || !upstream.ok || !upstream.body) {
+        if (!upstream.ok || !extension || !upstream.body || (pace && !packFormatMatches(tile, extension))) {
           await upstream.body?.cancel();
+          if (!upstream.ok) throw new UpstreamTileError(upstream.status);
           throw new HttpError(502, 'UPSTREAM_TILE_UNAVAILABLE');
         }
         const chunks: Uint8Array[] = [];
@@ -170,6 +196,7 @@ export class TileProxy {
         }
         this.assertNetworkAllowed();
         signal.throwIfAborted();
+        if (pace && size === 0) throw new HttpError(502, 'UPSTREAM_TILE_UNAVAILABLE');
         const file = key + extension;
         await atomicWrite(file, Buffer.concat(chunks));
         signal.throwIfAborted();

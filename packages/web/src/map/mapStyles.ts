@@ -408,6 +408,7 @@ export function buildMapStyle(
   layerMode: MapLayerMode,
   bbox: BoundingBox,
   activePack: OfflineMapPack | null,
+  overlayPacks: OfflineMapPack[] = [],
   origin: string = window.location.origin
 ): StyleSpecification {
   const sources: StyleSpecification['sources'] = {
@@ -522,6 +523,52 @@ export function buildMapStyle(
       maxzoom: 14
     };
     layers.push(...buildOpenMapTilesDarkLayers('efb-dark-vector', 'dark'));
+  }
+
+  // Scheme B: stack high-resolution focused overlays (e.g. airfields Z12-Z15, target areas)
+  // directly above the continuous base layer so zooming in reveals HD imagery with zero holes.
+  if (layerMode !== 'hsd' && overlayPacks.length > 0) {
+    const orderedOverlays = [...overlayPacks].sort(
+      (a, b) => a.maxZoom - b.maxZoom || a.filename.localeCompare(b.filename)
+    );
+    orderedOverlays.forEach((overlay, idx) => {
+      const sourceId = `efb-overlay-${idx}`;
+      const pmtilesUri = `pmtiles://${origin}${overlay.url}`;
+      const minLayerZoom = Math.max(0, overlay.minZoom - 0.5);
+      if (isRasterTileFormat(overlay.tileFormat) || overlay.schema === 'raster') {
+        sources[sourceId] = {
+          type: 'raster',
+          url: pmtilesUri,
+          tileSize: 256
+        };
+        layers.push({
+          id: `${sourceId}-layer`,
+          type: 'raster',
+          source: sourceId,
+          minzoom: minLayerZoom,
+          paint: {
+            'raster-opacity': layerMode === 'satellite' ? 0.96 : 0.92,
+            'raster-brightness-max': layerMode === 'topo' ? 0.86 : 1.0,
+            'raster-fade-duration': 150
+          }
+        });
+      } else {
+        sources[sourceId] = {
+          type: 'vector',
+          url: pmtilesUri
+        };
+        const overlayLayers =
+          overlay.schema === 'protomaps'
+            ? buildProtomapsDarkLayers(sourceId, `ov-pm-${idx}`)
+            : buildOpenMapTilesDarkLayers(sourceId, `ov-omt-${idx}`);
+        layers.push(
+          ...overlayLayers.map((layer) => ({
+            ...layer,
+            minzoom: minLayerZoom
+          }))
+        );
+      }
+    });
   }
 
   layers.push(

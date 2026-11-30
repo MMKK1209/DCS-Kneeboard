@@ -144,15 +144,15 @@
 * `GET /api/library/checklists/:id` → `200 ChecklistDocument`
 
 ### 4.5 离线地图包管理（PMTiles Offline Map Packs，v0.2 扩展，向后兼容）
-用于「游戏前预先下载/导入单文件 `.pmtiles` 离线地图包、进游戏零准备直接加载」工作流。完整类型与辅助算法定义于 `packages/shared/src/map-packs.ts`：
+用于「游戏前预先下载/导入单文件 `.pmtiles` 离线地图包、进游戏零准备直接加载」以及 **双层离线包（全战区底图 `base` + 机场/目标区高清叠加 `overlay`）** 工作流。完整类型与辅助算法定义于 `packages/shared/src/map-packs.ts`：
 * `GET /api/map-packs` → `200 MapPackCatalog`
-  * 扫描 `data/maps/*.pmtiles`，解析每个 `.pmtiles` 文件的 PMTiles v3 Header 与 Metadata（瓦片格式 `mvt/jpeg/png/webp/avif`、`minZoom/maxZoom`、`bbox`、`vector_layers`、`name`、`attribution` 及可选自定义字段 `efbLayerKind`）；
-  * 复用 `@dcs-efb/shared` 的 `inferMapPackSchema()`、`inferMapPackLayerKind()`、`matchPackTheaters()`、`buildTheaterPackSummaries()` 返回完整目录（含 `packs`、`offlinePackOnly`、`selectedPacks`、`byTheater`、`mapsDirHint`）。
+  * 扫描 `data/maps/*.pmtiles`，解析每个 `.pmtiles` 文件的 PMTiles v3 Header 与 Metadata（瓦片格式 `mvt/jpeg/png/webp/avif`、`minZoom/maxZoom`、`bbox`、`vector_layers`、`name`、`attribution` 及可选自定义字段 `efbLayerKind`、`efbPackRole: "base" | "overlay"`）；
+  * 复用 `@dcs-efb/shared` 的 `inferMapPackSchema()`、`inferMapPackLayerKind()`、`inferMapPackRole()`、`matchPackTheaters()`、`buildTheaterPackSummaries()` 返回完整目录（含 `packs`、`offlinePackOnly`、`selectedPacks`、`selectedOverlays`、`byTheater`、`mapsDirHint`）。
 * `POST /api/map-packs/rescan` → `200 MapPackCatalog`
   * 立即重新扫描 `data/maps/*.pmtiles` 并刷新元数据缓存（供用户拖入新 `.pmtiles` 后免重启热加载）。
-* `PATCH /api/map-packs/config` → 请求体 `Partial<EfbMapsConfig>`（`{ "offlinePackOnly"?: boolean, "selectedPacks"?: Record<string, Partial<Record<TileSourceId, string>>> }`）→ 校验并持久化到 `data/config.json` 的 `maps` 字段，返回最新 `200 MapPackCatalog`。
+* `PATCH /api/map-packs/config` → 请求体 `Partial<EfbMapsConfig>`（`{ "offlinePackOnly"?: boolean, "selectedPacks"?: Record<string, Partial<Record<TileSourceId, string>>>, "selectedOverlays"?: Record<string, Partial<Record<TileSourceId, string[]>>> }`）→ 校验并持久化到 `data/config.json` 的 `maps` 字段，返回最新 `200 MapPackCatalog`。
   * **纯离线包模式红线**：当 `config.maps.offlinePackOnly === true` 时，`GET /api/tiles/:source/:z/:x/:y` 仅允许返回已缓存瓦片（`200 HIT`），未命中必须**零外网请求**并立即返回 `204 No Content` + `X-EFB-Cache: OFFLINE-MISS`；`POST /api/cache/prefetch` 返回 `409 Conflict { "error": "OFFLINE_PACK_ONLY" }`。
-* `DELETE /api/map-packs/:filename` → 校验合法文件名（`safeName` + `.pmtiles` 后缀 + `realpath` 严禁越界 `data/maps/`）后删除离线包，清理失效的 `selectedPacks` 引用并返回最新 `200 MapPackCatalog`（文件不存在返回 `404`，路径穿越返回 `400/403`）。
+* `DELETE /api/map-packs/:filename` → 校验合法文件名（`safeName` + `.pmtiles` 后缀 + `realpath` 严禁越界 `data/maps/`）后删除离线包，清理 `selectedPacks` 与 `selectedOverlays` 中的失效引用并返回最新 `200 MapPackCatalog`（文件不存在返回 `404`，路径穿越返回 `400/403`）。
 * 既有 `GET /api/pmtiles`、`GET /api/pmtiles/:filename`（含 `HEAD` 与 `Range: bytes=...` 206 分片）保持 100% 向后兼容；`GET /api/cache/coverage` 可选附带 `mapPacks?: OfflineMapPack[]`。
 
 ---

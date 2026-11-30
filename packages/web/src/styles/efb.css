@@ -814,6 +814,60 @@ body.standalone-browser {
   vertical-align: middle;
 }
 
+.hd-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 14px;
+  background: rgba(56, 189, 248, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #bae6fd;
+  vertical-align: middle;
+}
+
+.overlay-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid #2b3a4d;
+  background: #141c26;
+  color: #93a4b8;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.overlay-chip.active {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.16);
+  color: #e0f2fe;
+}
+
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.role-badge.base {
+  background: rgba(34, 197, 94, 0.16);
+  border: 1px solid rgba(34, 197, 94, 0.4);
+  color: #86efac;
+}
+
+.role-badge.overlay {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #7dd3fc;
+}
+
 .pack-theater-card {
   padding: 10px 12px;
   border-radius: 10px;
@@ -921,6 +975,15 @@ body.standalone-browser {
   cursor: pointer;
 }
 
+.airfield-dot.heli {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  background: #f59e0b;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.7);
+}
+
 .airfield-label-wrap {
   display: flex;
   align-items: center;
@@ -937,6 +1000,21 @@ body.standalone-browser {
   font-size: 10px;
   font-weight: 600;
   white-space: nowrap;
+}
+
+/* Declutter minor airfields & heliports at cruising zoom (< Z9) while keeping all dots clickable & hoverable */
+.airfields-compact .airfield-minor .airfield-tag {
+  display: none;
+}
+
+.airfields-compact .airfield-minor:hover .airfield-tag {
+  display: inline-block;
+}
+
+.airfields-compact .airfield-minor .airfield-dot {
+  width: 8px;
+  height: 8px;
+  opacity: 0.85;
 }
 
 .bullseye-marker {

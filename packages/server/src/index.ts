@@ -68,6 +68,7 @@ export async function startServer(options: ServerOptions = {}) {
       const normalize = process.platform === 'win32' ? (name: string) => name.toLowerCase() : (name: string) => name;
       const deleted = normalize(filename);
       const selectedPacks: typeof maps.selectedPacks = {};
+      const selectedOverlays: typeof maps.selectedOverlays = {};
       let changed = false;
       for (const [theater, layers] of Object.entries(maps.selectedPacks)) {
         const selections = Object.entries(layers);
@@ -75,7 +76,14 @@ export async function startServer(options: ServerOptions = {}) {
         if (kept.length < selections.length) changed = true;
         if (kept.length || !selections.length) selectedPacks[theater] = Object.fromEntries(kept);
       }
-      return changed ? { maps: { selectedPacks } } : undefined;
+      for (const [theater, layers] of Object.entries(maps.selectedOverlays)) {
+        selectedOverlays[theater] = Object.fromEntries(Object.entries(layers).map(([layer, names]) => {
+          const kept = names.filter(name => normalize(name) !== deleted);
+          if (kept.length < names.length) changed = true;
+          return [layer, kept];
+        }));
+      }
+      return changed ? { maps: { selectedPacks, selectedOverlays } } : undefined;
     });
   }
 
