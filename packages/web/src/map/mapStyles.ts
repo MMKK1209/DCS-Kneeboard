@@ -1,5 +1,10 @@
 import type { StyleSpecification } from 'maplibre-gl';
-import type { BoundingBox, TileSourceId } from '@dcs-efb/shared';
+import {
+  isRasterTileFormat,
+  type BoundingBox,
+  type OfflineMapPack,
+  type TileSourceId
+} from '@dcs-efb/shared';
 
 export type MapLayerMode = 'hsd' | TileSourceId;
 
@@ -18,6 +23,22 @@ export const DARK_VECTOR_SOURCE_LAYERS = [
   'building',
   'transportation',
   'boundary'
+] as const;
+
+/**
+ * Protomaps Basemaps v3/v4 vector tile source-layers styled locally for dark
+ * tactical PMTiles archives (zero external glyphs, sprites, or remote styles).
+ */
+export const PROTOMAPS_VECTOR_SOURCE_LAYERS = [
+  'earth',
+  'natural',
+  'landuse',
+  'water',
+  'physical_line',
+  'buildings',
+  'roads',
+  'transit',
+  'boundaries'
 ] as const;
 
 export function buildGraticuleGeoJson(bbox: BoundingBox): {
@@ -67,10 +88,10 @@ export function buildGraticuleGeoJson(bbox: BoundingBox): {
   return { type: 'FeatureCollection', features };
 }
 
-function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
+export function buildOpenMapTilesDarkLayers(sourceId: string, prefix = 'dark'): StyleSpecification['layers'] {
   return [
     {
-      id: 'dark-globallandcover',
+      id: `${prefix}-globallandcover`,
       type: 'fill',
       source: sourceId,
       'source-layer': 'globallandcover',
@@ -80,7 +101,7 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
       }
     },
     {
-      id: 'dark-landcover',
+      id: `${prefix}-landcover`,
       type: 'fill',
       source: sourceId,
       'source-layer': 'landcover',
@@ -104,7 +125,7 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
       }
     },
     {
-      id: 'dark-park',
+      id: `${prefix}-park`,
       type: 'fill',
       source: sourceId,
       'source-layer': 'park',
@@ -114,7 +135,7 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
       }
     },
     {
-      id: 'dark-landuse',
+      id: `${prefix}-landuse`,
       type: 'fill',
       source: sourceId,
       'source-layer': 'landuse',
@@ -136,7 +157,7 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
       }
     },
     {
-      id: 'dark-water',
+      id: `${prefix}-water`,
       type: 'fill',
       source: sourceId,
       'source-layer': 'water',
@@ -145,7 +166,7 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
       }
     },
     {
-      id: 'dark-water-shoreline',
+      id: `${prefix}-water-shoreline`,
       type: 'line',
       source: sourceId,
       'source-layer': 'water',
@@ -155,7 +176,7 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
       }
     },
     {
-      id: 'dark-waterway',
+      id: `${prefix}-waterway`,
       type: 'line',
       source: sourceId,
       'source-layer': 'waterway',
@@ -165,7 +186,7 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
       }
     },
     {
-      id: 'dark-aeroway-area',
+      id: `${prefix}-aeroway-area`,
       type: 'fill',
       source: sourceId,
       'source-layer': 'aeroway',
@@ -176,7 +197,7 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
       }
     },
     {
-      id: 'dark-aeroway-line',
+      id: `${prefix}-aeroway-line`,
       type: 'line',
       source: sourceId,
       'source-layer': 'aeroway',
@@ -187,7 +208,7 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
       }
     },
     {
-      id: 'dark-building',
+      id: `${prefix}-building`,
       type: 'fill',
       source: sourceId,
       'source-layer': 'building',
@@ -198,7 +219,7 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
       }
     },
     {
-      id: 'dark-transportation-minor',
+      id: `${prefix}-transportation-minor`,
       type: 'line',
       source: sourceId,
       'source-layer': 'transportation',
@@ -215,7 +236,7 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
       }
     },
     {
-      id: 'dark-transportation-rail',
+      id: `${prefix}-transportation-rail`,
       type: 'line',
       source: sourceId,
       'source-layer': 'transportation',
@@ -227,7 +248,7 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
       }
     },
     {
-      id: 'dark-transportation-major',
+      id: `${prefix}-transportation-major`,
       type: 'line',
       source: sourceId,
       'source-layer': 'transportation',
@@ -238,7 +259,7 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
       }
     },
     {
-      id: 'dark-boundary',
+      id: `${prefix}-boundary`,
       type: 'line',
       source: sourceId,
       'source-layer': 'boundary',
@@ -252,10 +273,141 @@ function buildDarkVectorLayers(sourceId: string): StyleSpecification['layers'] {
   ];
 }
 
+export function buildProtomapsDarkLayers(sourceId: string, prefix = 'pm'): StyleSpecification['layers'] {
+  return [
+    {
+      id: `${prefix}-earth`,
+      type: 'fill',
+      source: sourceId,
+      'source-layer': 'earth',
+      paint: {
+        'fill-color': '#161f2b'
+      }
+    },
+    {
+      id: `${prefix}-natural`,
+      type: 'fill',
+      source: sourceId,
+      'source-layer': 'natural',
+      paint: {
+        'fill-color': '#182628',
+        'fill-opacity': 0.5
+      }
+    },
+    {
+      id: `${prefix}-landuse`,
+      type: 'fill',
+      source: sourceId,
+      'source-layer': 'landuse',
+      paint: {
+        'fill-color': '#1e2a39',
+        'fill-opacity': 0.65
+      }
+    },
+    {
+      id: `${prefix}-water`,
+      type: 'fill',
+      source: sourceId,
+      'source-layer': 'water',
+      paint: {
+        'fill-color': '#071320'
+      }
+    },
+    {
+      id: `${prefix}-water-shoreline`,
+      type: 'line',
+      source: sourceId,
+      'source-layer': 'water',
+      paint: {
+        'line-color': '#1f425e',
+        'line-width': 1
+      }
+    },
+    {
+      id: `${prefix}-physical-line`,
+      type: 'line',
+      source: sourceId,
+      'source-layer': 'physical_line',
+      paint: {
+        'line-color': '#143957',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 6, 0.7, 12, 1.8]
+      }
+    },
+    {
+      id: `${prefix}-buildings`,
+      type: 'fill',
+      source: sourceId,
+      'source-layer': 'buildings',
+      paint: {
+        'fill-color': '#263447',
+        'fill-outline-color': '#32445c',
+        'fill-opacity': 0.85
+      }
+    },
+    {
+      id: `${prefix}-roads-minor`,
+      type: 'line',
+      source: sourceId,
+      'source-layer': 'roads',
+      filter: [
+        'all',
+        ['!=', ['get', 'kind'], 'highway'],
+        ['!=', ['get', 'kind'], 'major_road'],
+        ['!=', ['get', 'pmap:kind'], 'highway'],
+        ['!=', ['get', 'pmap:kind'], 'major_road']
+      ],
+      paint: {
+        'line-color': '#2c3d52',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.5, 14, 1.8]
+      }
+    },
+    {
+      id: `${prefix}-roads-major`,
+      type: 'line',
+      source: sourceId,
+      'source-layer': 'roads',
+      filter: [
+        'any',
+        ['==', ['get', 'kind'], 'highway'],
+        ['==', ['get', 'kind'], 'major_road'],
+        ['==', ['get', 'pmap:kind'], 'highway'],
+        ['==', ['get', 'pmap:kind'], 'major_road']
+      ],
+      paint: {
+        'line-color': '#496582',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.8, 12, 2.4, 15, 3.8]
+      }
+    },
+    {
+      id: `${prefix}-transit`,
+      type: 'line',
+      source: sourceId,
+      'source-layer': 'transit',
+      paint: {
+        'line-color': '#3c4f66',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.7, 14, 1.6],
+        'line-dasharray': [3, 2]
+      }
+    },
+    {
+      id: `${prefix}-boundaries`,
+      type: 'line',
+      source: sourceId,
+      'source-layer': 'boundaries',
+      paint: {
+        'line-color': '#5c7c9e',
+        'line-width': ['interpolate', ['linear'], ['zoom'], 4, 0.8, 10, 1.6],
+        'line-dasharray': [4, 2],
+        'line-opacity': 0.8
+      }
+    }
+  ];
+}
+
 export function buildMapStyle(
   layerMode: MapLayerMode,
   bbox: BoundingBox,
-  pmtilesUrl: string | null,
+  activePack: OfflineMapPack | null,
   origin: string = window.location.origin
 ): StyleSpecification {
   const sources: StyleSpecification['sources'] = {
@@ -292,15 +444,61 @@ export function buildMapStyle(
     }
   };
 
+  const isDarkVector =
+    layerMode === 'dark' || (layerMode !== 'hsd' && activePack !== null && !isRasterTileFormat(activePack.tileFormat));
+
   const layers: StyleSpecification['layers'] = [
     {
       id: 'bg-slate',
       type: 'background',
-      paint: { 'background-color': layerMode === 'dark' ? '#161f2b' : '#0c1219' }
+      paint: {
+        'background-color':
+          layerMode === 'hsd'
+            ? '#0c1219'
+            : activePack?.schema === 'protomaps'
+              ? '#071320'
+              : isDarkVector
+                ? '#161f2b'
+                : '#0c1219'
+      }
     }
   ];
 
-  if (layerMode === 'satellite' || layerMode === 'topo') {
+  if (layerMode !== 'hsd' && activePack) {
+    const pmtilesUri = `pmtiles://${origin}${activePack.url}`;
+    if (isRasterTileFormat(activePack.tileFormat) || activePack.schema === 'raster') {
+      sources['efb-pack-raster'] = {
+        type: 'raster',
+        url: pmtilesUri,
+        tileSize: 256
+      };
+      layers.push({
+        id: 'efb-pack-raster-layer',
+        type: 'raster',
+        source: 'efb-pack-raster',
+        paint: {
+          'raster-opacity': layerMode === 'satellite' ? 0.94 : 0.88,
+          'raster-brightness-max': layerMode === 'topo' ? 0.86 : 1.0
+        }
+      });
+    } else {
+      sources['efb-pack-vector'] = {
+        type: 'vector',
+        url: pmtilesUri
+      };
+      if (activePack.schema === 'protomaps') {
+        layers.push(...buildProtomapsDarkLayers('efb-pack-vector', 'pack-pm'));
+      } else if (activePack.schema === 'openmaptiles') {
+        layers.push(...buildOpenMapTilesDarkLayers('efb-pack-vector', 'pack-omt'));
+      } else {
+        // Unknown MVT schema: include both OpenMapTiles and Protomaps layers safely
+        layers.push(
+          ...buildProtomapsDarkLayers('efb-pack-vector', 'pack-pm'),
+          ...buildOpenMapTilesDarkLayers('efb-pack-vector', 'pack-omt')
+        );
+      }
+    }
+  } else if (layerMode === 'satellite' || layerMode === 'topo') {
     sources['efb-raster'] = {
       type: 'raster',
       tiles: [`${origin}/api/tiles/${layerMode}/{z}/{x}/{y}`],
@@ -323,35 +521,7 @@ export function buildMapStyle(
       minzoom: 0,
       maxzoom: 14
     };
-    layers.push(...buildDarkVectorLayers('efb-dark-vector'));
-  } else if (pmtilesUrl) {
-    sources['local-pmtiles'] = {
-      type: 'vector',
-      url: `pmtiles://${origin}${pmtilesUrl}`
-    };
-    layers.push(
-      {
-        id: 'pm-water',
-        type: 'fill',
-        source: 'local-pmtiles',
-        'source-layer': 'water',
-        paint: { 'fill-color': '#0b1929' }
-      },
-      {
-        id: 'pm-earth',
-        type: 'fill',
-        source: 'local-pmtiles',
-        'source-layer': 'earth',
-        paint: { 'fill-color': '#131b24' }
-      },
-      {
-        id: 'pm-roads',
-        type: 'line',
-        source: 'local-pmtiles',
-        'source-layer': 'roads',
-        paint: { 'line-color': '#273545', 'line-width': 1 }
-      }
-    );
+    layers.push(...buildOpenMapTilesDarkLayers('efb-dark-vector', 'dark'));
   }
 
   layers.push(

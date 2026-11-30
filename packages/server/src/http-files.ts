@@ -83,7 +83,7 @@ export async function localFile(root: string, file: string) {
       throw new HttpError(403, 'INVALID_PATH');
     }
     const info = await stat(actual);
-    return info.isFile() ? { path: actual, size: info.size } : null;
+    return info.isFile() ? { path: actual, size: info.size, mtimeMs: info.mtimeMs } : null;
   } catch (error) {
     if (missing(error)) return null;
     throw error;

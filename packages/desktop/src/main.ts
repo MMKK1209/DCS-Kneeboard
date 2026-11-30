@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, protocol, screen, Tray } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, protocol, screen, shell, Tray } from 'electron';
 
 const APP_SCHEME = 'app';
 const APP_HOST = 'efb';
 const APP_ENTRY_URL = `${APP_SCHEME}://${APP_HOST}/`;
+const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const WEB_DIST_DIR = path.resolve(__dirname, '..', '..', 'web', 'dist');
+const MAPS_DIR = path.join(REPO_ROOT, 'data', 'maps');
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -409,6 +411,19 @@ app.whenReady().then(async () => {
     toggleHotkey: config.desktop.toggleHotkey,
     clickThroughHotkey: config.desktop.clickThroughHotkey
   }));
+  ipcMain.handle('efb:open-maps-dir', async () => {
+    try {
+      await fs.promises.mkdir(MAPS_DIR, { recursive: true });
+      const err = await shell.openPath(MAPS_DIR);
+      return { ok: !err, path: MAPS_DIR, error: err || undefined };
+    } catch (error) {
+      return {
+        ok: false,
+        path: MAPS_DIR,
+        error: error instanceof Error ? error.message : '无法打开离线地图包目录'
+      };
+    }
+  });
 
   globalShortcut.register(config.desktop.toggleHotkey, toggleWindowVisibility);
   globalShortcut.register(config.desktop.clickThroughHotkey, () => applyClickThrough(!clickThroughEnabled));

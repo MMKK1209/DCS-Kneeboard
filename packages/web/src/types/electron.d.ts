@@ -5,6 +5,7 @@ export interface DesktopBridge {
   setSizePreset: (preset: 'compact' | 'standard' | 'wide') => void;
   onClickThroughChanged: (cb: (enabled: boolean) => void) => () => void;
   getHotkeys: () => Promise<{ toggleHotkey: string; clickThroughHotkey: string }>;
+  openMapsDir?: () => Promise<{ ok: boolean; path: string; error?: string }>;
 }
 
 declare global {

@@ -1,3 +1,5 @@
+import type { EfbMapsConfig, OfflineMapPack } from './map-packs.js';
+
 export type TileSourceId = 'satellite' | 'topo' | 'dark';
 
 export type OfflineLockReason = 'GROUND_ONLINE' | 'AIRBORNE_AUTO_LOCK' | 'MANUAL_LOCK';
@@ -137,6 +139,7 @@ export interface CacheCoverageReport {
   bySource: SourceCacheStats[];
   theaterReadiness: TheaterCacheReadiness[];
   pmtilesFiles: Array<{ name: string; sizeBytes: number; url: string }>;
+  mapPacks?: OfflineMapPack[];
 }
 
 export interface LibraryItem {
@@ -220,6 +223,7 @@ export interface EfbConfig {
     syncDcsKneeboard: boolean;
     dcsSavedGamesPath: string;
   };
+  maps?: EfbMapsConfig;
 }
 
 export interface EfbSnapshot {

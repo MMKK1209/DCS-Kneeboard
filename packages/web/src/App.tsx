@@ -1,5 +1,11 @@
 import { useMemo, useState } from 'react';
-import { findTheaterById, type BoundingBox } from '@dcs-efb/shared';
+import {
+  findTheaterById,
+  resolveActivePackForLayer,
+  type BoundingBox,
+  type OfflineMapPack,
+  type TileSourceId
+} from '@dcs-efb/shared';
 import { useEfbClient } from './hooks/useEfbClient';
 import { TabletShell, type MainTab } from './components/TabletShell';
 import { MovingMap } from './components/MovingMap';
@@ -21,14 +27,20 @@ export function App() {
     [client.theaters, client.activeTheaterId]
   );
 
-  // Pick a matching local offline .pmtiles pack if available for the active theater
-  const activePmtilesUrl = useMemo(() => {
-    const files = client.coverage.pmtilesFiles;
-    if (files.length === 0) return null;
-    const lower = activeTheater.id.toLowerCase();
-    const matched = files.find((f) => f.name.toLowerCase().includes(lower)) ?? files[0];
-    return matched?.url ?? null;
-  }, [client.coverage.pmtilesFiles, activeTheater.id]);
+  // Resolve active local .pmtiles offline map packs per layer for the current theater
+  const activePacksByLayer = useMemo<Partial<Record<TileSourceId, OfflineMapPack>>>(() => {
+    const resolved: Partial<Record<TileSourceId, OfflineMapPack>> = {};
+    for (const layer of ['dark', 'satellite', 'topo'] as TileSourceId[]) {
+      const pack = resolveActivePackForLayer(
+        client.mapPackCatalog.packs,
+        activeTheater.id,
+        layer,
+        client.mapPackCatalog.selectedPacks
+      );
+      if (pack) resolved[layer] = pack;
+    }
+    return resolved;
+  }, [client.mapPackCatalog.packs, client.mapPackCatalog.selectedPacks, activeTheater.id]);
 
   return (
     <TabletShell
@@ -51,12 +63,13 @@ export function App() {
           theater={activeTheater}
           connection={client.snapshot.connection}
           offlineLock={client.snapshot.offlineLock}
+          offlinePackOnly={client.mapPackCatalog.offlinePackOnly}
           backendOnline={client.backendOnline}
           ownship={client.snapshot.ownship}
           route={client.snapshot.route}
           bullseye={client.snapshot.bullseye}
           markers={client.snapshot.markers}
-          pmtilesUrl={activePmtilesUrl}
+          activePacksByLayer={activePacksByLayer}
           onAddMarker={client.addMarker}
           onRemoveMarker={client.removeMarker}
           onSetBullseye={client.setBullseye}
@@ -86,8 +99,14 @@ export function App() {
           viewportBbox={viewportBbox}
           offlineLock={client.snapshot.offlineLock}
           coverage={client.coverage}
+          mapPackCatalog={client.mapPackCatalog}
+          mapPacksApiSupported={client.mapPacksApiSupported}
           prefetch={client.snapshot.prefetch}
           backendOnline={client.backendOnline}
+          onRescanMapPacks={client.rescanMapPacks}
+          onSetOfflinePackOnly={client.setOfflinePackOnly}
+          onSelectMapPack={client.selectMapPack}
+          onDeleteMapPack={client.deleteMapPack}
           onStartPrefetch={client.startPrefetch}
           onCancelPrefetch={client.cancelPrefetch}
           onSetManualLock={client.setManualOfflineLock}

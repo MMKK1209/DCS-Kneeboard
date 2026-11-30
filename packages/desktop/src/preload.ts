@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('efbDesktop', {
   toggleClickThrough: () => ipcRenderer.send('efb:toggle-click-through'),
   setSizePreset: (preset: 'compact' | 'standard' | 'wide') => ipcRenderer.send('efb:set-size', preset),
   getHotkeys: () => ipcRenderer.invoke('efb:get-hotkeys'),
+  openMapsDir: () => ipcRenderer.invoke('efb:open-maps-dir'),
   onClickThroughChanged: (cb: (enabled: boolean) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, enabled: boolean) => cb(enabled);
     ipcRenderer.on('efb:click-through-changed', listener);

@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BUILTIN_THEATERS,
+  buildTheaterPackSummaries,
+  fallbackPacksFromPmtilesList,
   type CacheCoverageReport,
   type ChecklistDocument,
   type ClientWsMessage,
   type EfbSnapshot,
   type LibraryCatalog,
+  type MapPackCatalog,
   type NetworkInfo,
   type PrefetchRequest,
   type ServerWsMessage,
   type TacticalEntityMarker,
-  type TheaterInfo
+  type TheaterInfo,
+  type TileSourceId
 } from '@dcs-efb/shared';
 import {
   BUILTIN_F16_CHECKLIST,
@@ -31,6 +35,8 @@ export interface EfbClientApi {
   setActiveTheaterId: (id: string) => void;
   library: LibraryCatalog;
   coverage: CacheCoverageReport;
+  mapPackCatalog: MapPackCatalog;
+  mapPacksApiSupported: boolean;
   networkInfo: NetworkInfo;
   demoAirborne: boolean;
   toggleDemoAirborne: () => void;
@@ -43,6 +49,10 @@ export interface EfbClientApi {
   cancelPrefetch: () => Promise<void>;
   refreshLibrary: () => Promise<void>;
   refreshCoverage: () => Promise<void>;
+  rescanMapPacks: () => Promise<{ ok: boolean; error?: string }>;
+  setOfflinePackOnly: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>;
+  selectMapPack: (theaterId: string, layer: TileSourceId, packId: string | null) => Promise<{ ok: boolean; error?: string }>;
+  deleteMapPack: (filename: string) => Promise<{ ok: boolean; error?: string }>;
   fetchChecklist: (id: string) => Promise<ChecklistDocument | null>;
 }
 
@@ -54,12 +64,24 @@ export function useEfbClient(): EfbClientApi {
   const [snapshot, setSnapshot] = useState<EfbSnapshot>(() => createInitialDemoSnapshot('Caucasus', false));
   const [library, setLibrary] = useState<LibraryCatalog>(DEMO_LIBRARY);
   const [coverage, setCoverage] = useState<CacheCoverageReport>(DEMO_COVERAGE);
+  const [mapPacksApiSupported, setMapPacksApiSupported] = useState(false);
+  const [mapPackCatalog, setMapPackCatalog] = useState<MapPackCatalog>(() => ({
+    packs: [],
+    offlinePackOnly: false,
+    selectedPacks: {},
+    byTheater: buildTheaterPackSummaries([], BUILTIN_THEATERS),
+    mapsDirHint: 'data/maps'
+  }));
   const [networkInfo, setNetworkInfo] = useState<NetworkInfo>(DEMO_NETWORK_INFO);
 
   const wsRef = useRef<WebSocket | null>(null);
   const demoAngleRef = useRef(0.4);
   const demoFuelBurnRef = useRef(0);
   const backendOnlineRef = useRef(false);
+  const theatersRef = useRef<TheaterInfo[]>(BUILTIN_THEATERS);
+  theatersRef.current = theaters;
+  const mapPackCatalogRef = useRef<MapPackCatalog>(mapPackCatalog);
+  mapPackCatalogRef.current = mapPackCatalog;
 
   const isHttpOrigin =
     window.location.protocol === 'http:' || window.location.protocol === 'https:';
@@ -97,6 +119,44 @@ export function useEfbClient(): EfbClientApi {
     }
   }, [isHttpOrigin]);
 
+  const refreshMapPacks = useCallback(
+    async (rescan = false): Promise<{ ok: boolean; error?: string }> => {
+      if (!isHttpOrigin) {
+        return { ok: false, error: '当前处于离线演示模式，尚未连接本地后端服务。' };
+      }
+      try {
+        const res = await fetch(rescan ? '/api/map-packs/rescan' : '/api/map-packs', {
+          method: rescan ? 'POST' : 'GET'
+        });
+        if (res.ok) {
+          const catalog = (await res.json()) as MapPackCatalog;
+          setMapPacksApiSupported(true);
+          setMapPackCatalog(catalog);
+          return { ok: true };
+        }
+        if (res.status === 404) {
+          setMapPacksApiSupported(false);
+          // Graceful backward compatibility with servers that only expose /api/pmtiles
+          const legacyRes = await fetch('/api/pmtiles');
+          if (legacyRes.ok) {
+            const legacy = (await legacyRes.json()) as { files?: Array<{ name: string; sizeBytes: number; url: string }> };
+            const packs = fallbackPacksFromPmtilesList(legacy.files ?? [], theatersRef.current);
+            setMapPackCatalog((prev) => ({
+              ...prev,
+              packs,
+              byTheater: buildTheaterPackSummaries(packs, theatersRef.current, prev.selectedPacks)
+            }));
+            return { ok: true };
+          }
+        }
+        return { ok: false, error: `扫描离线地图包失败 (${res.status})` };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : '无法连接本地后端服务' };
+      }
+    },
+    [isHttpOrigin]
+  );
+
   const loadStaticApis = useCallback(async () => {
     if (!isHttpOrigin) return;
     try {
@@ -112,11 +172,11 @@ export function useEfbClient(): EfbClientApi {
         const info = (await netRes.json()) as NetworkInfo;
         setNetworkInfo(info);
       }
-      await Promise.all([refreshLibrary(), refreshCoverage()]);
+      await Promise.all([refreshLibrary(), refreshCoverage(), refreshMapPacks(false)]);
     } catch {
       // Backend offline; keep defaults
     }
-  }, [isHttpOrigin, refreshCoverage, refreshLibrary]);
+  }, [isHttpOrigin, refreshCoverage, refreshLibrary, refreshMapPacks]);
 
   // WebSocket live connection with automatic reconnect (only on HTTP/HTTPS origins; app:// runs standalone demo)
   useEffect(() => {
@@ -349,8 +409,138 @@ export function useEfbClient(): EfbClientApi {
     [backendOnline, sendWs]
   );
 
+  // Keep legacy fallback packs synced when running against a backend without /api/map-packs
+  useEffect(() => {
+    if (mapPacksApiSupported) return;
+    const packs =
+      coverage.mapPacks && coverage.mapPacks.length > 0
+        ? coverage.mapPacks
+        : fallbackPacksFromPmtilesList(coverage.pmtilesFiles, theaters);
+    setMapPackCatalog((prev) => ({
+      ...prev,
+      packs,
+      byTheater: buildTheaterPackSummaries(packs, theaters, prev.selectedPacks)
+    }));
+  }, [coverage.mapPacks, coverage.pmtilesFiles, mapPacksApiSupported, theaters]);
+
+  const rescanMapPacks = useCallback(async () => {
+    const result = await refreshMapPacks(true);
+    if (result.ok) {
+      await refreshCoverage();
+    }
+    return result;
+  }, [refreshCoverage, refreshMapPacks]);
+
+  const setOfflinePackOnly = useCallback(
+    async (enabled: boolean): Promise<{ ok: boolean; error?: string }> => {
+      setMapPackCatalog((prev) => ({ ...prev, offlinePackOnly: enabled }));
+      if (!backendOnline || !isHttpOrigin) {
+        return { ok: true };
+      }
+      try {
+        const res = await fetch('/api/map-packs/config', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ offlinePackOnly: enabled })
+        });
+        if (res.ok) {
+          const catalog = (await res.json()) as MapPackCatalog;
+          setMapPacksApiSupported(true);
+          setMapPackCatalog(catalog);
+          return { ok: true };
+        }
+        if (res.status === 404) {
+          return { ok: true, error: '当前后端版本尚未升级 /api/map-packs/config，仅在本次页面生效。' };
+        }
+        const body = await res.json().catch(() => ({}));
+        return { ok: false, error: body.error ?? `更新纯离线包配置失败 (${res.status})` };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : '网络请求失败' };
+      }
+    },
+    [backendOnline, isHttpOrigin]
+  );
+
+  const selectMapPack = useCallback(
+    async (
+      theaterId: string,
+      layer: TileSourceId,
+      packId: string | null
+    ): Promise<{ ok: boolean; error?: string }> => {
+      const current = mapPackCatalogRef.current;
+      const nextSelected: Record<string, Partial<Record<TileSourceId, string>>> = {
+        ...current.selectedPacks,
+        [theaterId]: { ...(current.selectedPacks[theaterId] ?? {}) }
+      };
+      if (packId) {
+        nextSelected[theaterId][layer] = packId;
+      } else {
+        delete nextSelected[theaterId][layer];
+      }
+
+      setMapPackCatalog((prev) => ({
+        ...prev,
+        selectedPacks: nextSelected,
+        byTheater: buildTheaterPackSummaries(prev.packs, theatersRef.current, nextSelected)
+      }));
+
+      if (!backendOnline || !isHttpOrigin) {
+        return { ok: true };
+      }
+      try {
+        const res = await fetch('/api/map-packs/config', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ selectedPacks: nextSelected })
+        });
+        if (res.ok) {
+          const catalog = (await res.json()) as MapPackCatalog;
+          setMapPacksApiSupported(true);
+          setMapPackCatalog(catalog);
+          return { ok: true };
+        }
+        if (res.status === 404) {
+          return { ok: true };
+        }
+        const body = await res.json().catch(() => ({}));
+        return { ok: false, error: body.error ?? `保存离线包选择失败 (${res.status})` };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : '网络请求失败' };
+      }
+    },
+    [backendOnline, isHttpOrigin]
+  );
+
+  const deleteMapPack = useCallback(
+    async (filename: string): Promise<{ ok: boolean; error?: string }> => {
+      if (!backendOnline || !isHttpOrigin) {
+        return { ok: false, error: '后端未连接，无法删除本地离线包。' };
+      }
+      try {
+        const res = await fetch(`/api/map-packs/${encodeURIComponent(filename)}`, {
+          method: 'DELETE'
+        });
+        if (res.ok) {
+          const catalog = (await res.json()) as MapPackCatalog;
+          setMapPacksApiSupported(true);
+          setMapPackCatalog(catalog);
+          await refreshCoverage();
+          return { ok: true };
+        }
+        const body = await res.json().catch(() => ({}));
+        return { ok: false, error: body.error ?? `删除离线包失败 (${res.status})` };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : '网络请求失败' };
+      }
+    },
+    [backendOnline, isHttpOrigin, refreshCoverage]
+  );
+
   const startPrefetch = useCallback(
     async (req: PrefetchRequest): Promise<{ ok: boolean; error?: string }> => {
+      if (mapPackCatalogRef.current.offlinePackOnly) {
+        return { ok: false, error: '已开启「纯离线包模式」，禁止在线预下载；如需临时拉取请先关闭该开关。' };
+      }
       if (snapshot.offlineLock.locked) {
         return { ok: false, error: '当前已启用作战离线锁，禁止外网预下载。' };
       }
@@ -408,6 +598,8 @@ export function useEfbClient(): EfbClientApi {
     setActiveTheaterId,
     library,
     coverage,
+    mapPackCatalog,
+    mapPacksApiSupported,
     networkInfo,
     demoAirborne,
     toggleDemoAirborne,
@@ -420,6 +612,10 @@ export function useEfbClient(): EfbClientApi {
     cancelPrefetch,
     refreshLibrary,
     refreshCoverage,
+    rescanMapPacks,
+    setOfflinePackOnly,
+    selectMapPack,
+    deleteMapPack,
     fetchChecklist
   };
 }

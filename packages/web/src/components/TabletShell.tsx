@@ -215,7 +215,7 @@ export function TabletShell({
           </button>
           <button className={`nav-tab ${activeTab === 'cache' ? 'active' : ''}`} onClick={() => onSelectTab('cache')}>
             <HardDrive size={18} />
-            <span>离线预缓存</span>
+            <span>离线地图包</span>
           </button>
         </nav>
       </div>

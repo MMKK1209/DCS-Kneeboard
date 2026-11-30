@@ -8,6 +8,7 @@ import { loadConfig } from './config.js';
 import { startSimulator } from './f16-simulator.js';
 import { decode, HttpError, json, localFile, object, readJson, safeName, sendFile } from './http-files.js';
 import { LibraryService } from './library-service.js';
+import { MapPackService } from './map-pack-service.js';
 import { StateHub } from './state-hub.js';
 import { loadTheaters } from './theaters.js';
 import { TileProxy } from './tile-proxy.js';
@@ -50,9 +51,33 @@ export async function startServer(options: ServerOptions = {}) {
   const { server: bindings, flight } = config.get();
   const hub = new StateHub({ ...flight, defaultTheater: options.theater ?? flight.defaultTheater }, options.sim);
   const library = new LibraryService(dataDir, () => config.get().library);
-  const tiles = new TileProxy(dataDir, hub, () => config.get().tiles, options.fetchTile);
+  const packs = new MapPackService(dataDir, () => config.get().maps);
+  const tiles = new TileProxy(dataDir, hub, () => config.get().tiles, options.fetchTile,
+    () => config.get().maps.offlinePackOnly);
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
   let port = options.port ?? bindings.port;
+
+  async function patchConfig(patch: unknown) {
+    const saved = await config.patch(patch);
+    if (saved.maps.offlinePackOnly) tiles.stopNetwork('OFFLINE_PACK_ONLY');
+    return saved;
+  }
+
+  function clearPackSelections(filename: string) {
+    return config.update(({ maps }) => {
+      const normalize = process.platform === 'win32' ? (name: string) => name.toLowerCase() : (name: string) => name;
+      const deleted = normalize(filename);
+      const selectedPacks: typeof maps.selectedPacks = {};
+      let changed = false;
+      for (const [theater, layers] of Object.entries(maps.selectedPacks)) {
+        const selections = Object.entries(layers);
+        const kept = selections.filter(([, name]) => normalize(name) !== deleted);
+        if (kept.length < selections.length) changed = true;
+        if (kept.length || !selections.length) selectedPacks[theater] = Object.fromEntries(kept);
+      }
+      return changed ? { maps: { selectedPacks } } : undefined;
+    });
+  }
 
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -69,6 +94,7 @@ export async function startServer(options: ServerOptions = {}) {
         case '/api/config': return json(response, 200, config.get());
         case '/api/cache/coverage': return json(response, 200, await tiles.coverage());
         case '/api/pmtiles': return json(response, 200, { files: await tiles.pmtiles() });
+        case '/api/map-packs': return json(response, 200, await packs.catalog());
         case '/api/theaters': return json(response, 200, await loadTheaters(dataDir));
         case '/api/library': return json(response, 200, await library.catalog());
         case '/api/library/file': return library.serve(request, response, new URLSearchParams(query).get('id'));
@@ -83,10 +109,19 @@ export async function startServer(options: ServerOptions = {}) {
         return serveStatic(request, response, webDir, pathname);
       }
     } else if (request.method === 'PATCH' && pathname === '/api/config') {
-      return json(response, 200, await config.patch(await readJson(request)));
+      return json(response, 200, await patchConfig(await readJson(request)));
+    } else if (request.method === 'PATCH' && pathname === '/api/map-packs/config') {
+      await patchConfig({ maps: await readJson(request) });
+      return json(response, 200, await packs.catalog());
+    } else if (request.method === 'DELETE' && pathname.startsWith('/api/map-packs/')) {
+      await packs.deletePack(pathname.slice('/api/map-packs/'.length), clearPackSelections);
+      return json(response, 200, await packs.catalog());
     } else if (request.method === 'POST') {
+      if (pathname === '/api/map-packs/rescan') {
+        return json(response, 200, await packs.rescan());
+      }
       if (pathname === '/api/cache/prefetch') {
-        if (hub.offlineLock.locked) throw new HttpError(409, 'OFFLINE_LOCK_ACTIVE');
+        tiles.assertNetworkAllowed();
         return json(response, 202, tiles.start(await readJson(request)));
       }
       if (pathname === '/api/cache/prefetch/cancel') {

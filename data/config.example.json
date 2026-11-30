@@ -29,5 +29,9 @@
   "library": {
     "syncDcsKneeboard": true,
     "dcsSavedGamesPath": ""
+  },
+  "maps": {
+    "offlinePackOnly": false,
+    "selectedPacks": {}
   }
 }

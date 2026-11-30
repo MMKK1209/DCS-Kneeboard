@@ -15,9 +15,11 @@ import {
   type BullseyePoint,
   type DcsConnectionState,
   type OfflineLockState,
+  type OfflineMapPack,
   type OwnshipTelemetry,
   type TacticalEntityMarker,
   type TheaterInfo,
+  type TileSourceId,
   type WaypointItem
 } from '@dcs-efb/shared';
 import {
@@ -49,12 +51,13 @@ interface MovingMapProps {
   theater: TheaterInfo;
   connection: DcsConnectionState;
   offlineLock: OfflineLockState;
+  offlinePackOnly: boolean;
   backendOnline: boolean;
   ownship: OwnshipTelemetry | null;
   route: WaypointItem[];
   bullseye: BullseyePoint | null;
   markers: TacticalEntityMarker[];
-  pmtilesUrl: string | null;
+  activePacksByLayer: Partial<Record<TileSourceId, OfflineMapPack>>;
   onAddMarker: (marker: Omit<TacticalEntityMarker, 'id' | 'updatedAt'>) => void;
   onRemoveMarker: (id: string) => void;
   onSetBullseye: (lat: number, lon: number) => void;
@@ -91,12 +94,13 @@ export function MovingMap({
   theater,
   connection,
   offlineLock,
+  offlinePackOnly,
   backendOnline,
   ownship,
   route,
   bullseye,
   markers,
-  pmtilesUrl,
+  activePacksByLayer,
   onAddMarker,
   onRemoveMarker,
   onSetBullseye,
@@ -111,7 +115,17 @@ export function MovingMap({
   const customMarkersRef = useRef<maplibregl.Marker[]>([]);
   const bullseyeMarkerRef = useRef<maplibregl.Marker | null>(null);
 
-  const [layerMode, setLayerMode] = useState<MapLayerMode>(() => (backendOnline ? 'satellite' : 'hsd'));
+  const pickPreferredPackLayer = (): MapLayerMode | null => {
+    if (activePacksByLayer.dark) return 'dark';
+    if (activePacksByLayer.satellite) return 'satellite';
+    if (activePacksByLayer.topo) return 'topo';
+    return null;
+  };
+
+  const [layerMode, setLayerMode] = useState<MapLayerMode>(
+    () => pickPreferredPackLayer() ?? (backendOnline ? 'satellite' : 'hsd')
+  );
+  const userPickedLayerRef = useRef(false);
   const [followMode, setFollowMode] = useState<'north-up' | 'track-up' | 'free'>('north-up');
   const [showAirfields, setShowAirfields] = useState(true);
   const [inspected, setInspected] = useState<InspectedPoint | null>(null);
@@ -119,8 +133,27 @@ export function MovingMap({
   const dedInputRef = useRef<HTMLInputElement | null>(null);
   const dedCopyTimerRef = useRef<number | null>(null);
 
+  const activePack: OfflineMapPack | null =
+    layerMode === 'hsd' ? null : (activePacksByLayer[layerMode] ?? null);
+
   const followModeRef = useRef(followMode);
   followModeRef.current = followMode;
+
+  // Auto-select an installed offline map pack when entering a theater if the user hasn't manually picked a layer
+  useEffect(() => {
+    if (userPickedLayerRef.current) return;
+    const preferred =
+      activePacksByLayer.dark
+        ? 'dark'
+        : activePacksByLayer.satellite
+          ? 'satellite'
+          : activePacksByLayer.topo
+            ? 'topo'
+            : null;
+    if (preferred && layerMode === 'hsd') {
+      setLayerMode(preferred);
+    }
+  }, [activePacksByLayer.dark, activePacksByLayer.satellite, activePacksByLayer.topo, layerMode]);
 
   // Initialize MapLibre instance
   useEffect(() => {
@@ -129,7 +162,7 @@ export function MovingMap({
 
     const map = new maplibregl.Map({
       container: mapDivRef.current,
-      style: buildMapStyle(layerMode, theater.bbox, pmtilesUrl),
+      style: buildMapStyle(layerMode, theater.bbox, activePack),
       center: theater.center,
       zoom: theater.defaultZoom,
       attributionControl: false
@@ -190,19 +223,36 @@ export function MovingMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Switch style when layerMode / theater / pmtiles changes
+  // Switch style when layerMode / theater / active offline map pack changes
+  const activePackKey = activePack
+    ? `${activePack.id}|${activePack.url}|${activePack.schema}|${activePack.tileFormat}`
+    : 'none';
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.setStyle(buildMapStyle(layerMode, theater.bbox, pmtilesUrl));
-  }, [layerMode, theater.bbox, pmtilesUrl]);
+    map.setStyle(buildMapStyle(layerMode, theater.bbox, activePack));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layerMode, theater.bbox, activePackKey]);
 
-  // Recenter when switching theater
+  // Recenter when switching theater (and allow auto-selecting that theater's offline pack)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     map.jumpTo({ center: theater.center, zoom: theater.defaultZoom, bearing: 0 });
     setInspected(null);
+    userPickedLayerRef.current = false;
+    const preferred =
+      activePacksByLayer.dark
+        ? 'dark'
+        : activePacksByLayer.satellite
+          ? 'satellite'
+          : activePacksByLayer.topo
+            ? 'topo'
+            : null;
+    if (preferred && layerMode === 'hsd') {
+      setLayerMode(preferred);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theater.id, theater.center, theater.defaultZoom]);
 
   // Render DCS Airfields
@@ -282,7 +332,7 @@ export function MovingMap({
         .setLngLat([wp.lon, wp.lat])
         .addTo(map);
     });
-  }, [route, layerMode]);
+  }, [route, layerMode, activePackKey]);
 
   // Render Bullseye
   useEffect(() => {
@@ -531,25 +581,38 @@ export function MovingMap({
       <div className="map-layer-bar">
         {(
           [
-            ['hsd', pmtilesUrl ? '离线矢量' : 'HSD网格'],
+            ['hsd', 'HSD网格'],
             ['satellite', '卫星'],
             ['topo', '地形'],
             ['dark', '暗色']
           ] as Array<[MapLayerMode, string]>
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            className={`layer-chip ${layerMode === id ? 'active' : ''}`}
-            onClick={() => setLayerMode(id)}
-            title={
-              id !== 'hsd' && offlineLock.locked
-                ? '作战离线锁生效中：仅读取本地已预缓存的瓦片'
-                : `切换至${label}底图`
-            }
-          >
-            {label}
-          </button>
-        ))}
+        ).map(([id, label]) => {
+          const pack = id === 'hsd' ? null : (activePacksByLayer[id] ?? null);
+          const title =
+            id === 'hsd'
+              ? '纯本地 HSD 经纬网格底图（零瓦片请求）'
+              : pack
+                ? `使用本地离线地图包：${pack.name}（Z${pack.minZoom}–Z${pack.maxZoom}，${(pack.sizeBytes / (1024 * 1024)).toFixed(1)} MB，零外网秒开）`
+                : offlinePackOnly
+                  ? `纯离线包模式已开启：当前战区未安装${label}离线包（仅读取已有本地缓存）`
+                  : offlineLock.locked
+                    ? '作战离线锁生效中：仅读取本地已预缓存的瓦片'
+                    : `切换至${label}底图（在线/本地缓存）`;
+          return (
+            <button
+              key={id}
+              className={`layer-chip ${layerMode === id ? 'active' : ''}`}
+              onClick={() => {
+                userPickedLayerRef.current = true;
+                setLayerMode(id);
+              }}
+              title={title}
+            >
+              {pack && <span className="pack-dot" aria-hidden="true" />}
+              {label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Bottom-Left Inspected Point / Airfield / F-16 DED Coordinate Inspector */}

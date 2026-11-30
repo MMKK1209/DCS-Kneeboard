@@ -19,6 +19,7 @@ type Tile = { source: TileSourceId; z: number; x: number; y: number };
 type Download = { file: { path: string; size: number }; contentType: string };
 type Job = { controller: AbortController; progress: PrefetchProgress };
 type TileFetch = typeof fetch;
+type NetworkBlock = 'OFFLINE_LOCK_ACTIVE' | 'OFFLINE_PACK_ONLY';
 
 function isSource(value: unknown): value is TileSourceId {
   return sources.some(source => source === value);
@@ -58,14 +59,13 @@ export class TileProxy {
   private job: Job | undefined;
 
   constructor(dataDir: string, private readonly hub: StateHub,
-    private readonly config: () => EfbConfig['tiles'], private readonly fetchTile: TileFetch = fetch) {
+    private readonly config: () => EfbConfig['tiles'], private readonly fetchTile: TileFetch = fetch,
+    private readonly offlinePackOnly: () => boolean = () => false) {
     this.cacheDir = path.join(dataDir, 'tile-cache');
     this.mapsDir = path.join(dataDir, 'maps');
     this.unsubscribe = hub.subscribe(message => {
       if (message.type === 'offline_lock' && message.payload.locked) {
-        this.cancel();
-        for (const controller of this.outbound) controller.abort();
-        this.requests.clear();
+        this.stopNetwork('OFFLINE_LOCK_ACTIVE');
       }
     });
   }
@@ -83,7 +83,7 @@ export class TileProxy {
   }
 
   private download(tile: Tile, signal?: AbortSignal): Promise<Download> {
-    this.ensureOnline();
+    this.assertNetworkAllowed();
     signal?.throwIfAborted();
     const key = this.baseName(tile);
     const pending = this.requests.get(key);
@@ -95,8 +95,21 @@ export class TileProxy {
     return request;
   }
 
-  private ensureOnline(): void {
-    if (this.hub.offlineLock.locked) throw new HttpError(409, 'OFFLINE_LOCK_ACTIVE');
+  private networkBlock(): NetworkBlock | null {
+    if (this.offlinePackOnly()) return 'OFFLINE_PACK_ONLY';
+    return this.hub.offlineLock.locked ? 'OFFLINE_LOCK_ACTIVE' : null;
+  }
+
+  assertNetworkAllowed(): void {
+    const reason = this.networkBlock();
+    if (reason) throw new HttpError(409, reason);
+  }
+
+  stopNetwork(reason: NetworkBlock): void {
+    const error = new HttpError(409, reason);
+    for (const controller of this.outbound) controller.abort(error);
+    this.requests.clear();
+    this.cancel();
   }
 
   private async fetchAndStore(tile: Tile, key: string, jobSignal?: AbortSignal): Promise<Download> {
@@ -123,7 +136,7 @@ export class TileProxy {
       const options = { dispatcher, signal, redirect: 'manual' as const,
         headers: { 'User-Agent': 'DCS-Kneeboard-EFB/0.1.0 (local flight bag and user-requested offline tile cache)' } };
       for (let redirects = 0; redirects <= 4; redirects++) {
-        this.ensureOnline();
+        this.assertNetworkAllowed();
         signal.throwIfAborted();
         const upstream = await this.fetchTile(url, options);
         const location = upstream.headers.get('location');
@@ -155,13 +168,17 @@ export class TileProxy {
           await reader.cancel().catch(() => undefined);
           reader.releaseLock();
         }
-        this.ensureOnline();
+        this.assertNetworkAllowed();
         signal.throwIfAborted();
         const file = key + extension;
         await atomicWrite(file, Buffer.concat(chunks));
+        signal.throwIfAborted();
         return { file: { path: file, size }, contentType: mime(file) };
       }
       throw new HttpError(502, 'UPSTREAM_TILE_REDIRECT');
+    } catch (error) {
+      signal.throwIfAborted();
+      throw error;
     } finally {
       this.outbound.delete(controller);
     }
@@ -172,20 +189,21 @@ export class TileProxy {
     const z = coordinate(rawZoom, 23);
     if (!isSource(source)) throw new HttpError(400, 'INVALID_TILE');
     const tile = { source, z, x: coordinate(rawX, 2 ** z), y: coordinate(rawY, 2 ** z) };
-    const startedLocked = this.hub.offlineLock.locked;
+    const blockedAtStart = this.networkBlock();
     const cached = await this.cached(tile);
     if (cached) {
       response.setHeader('X-EFB-Cache', 'HIT');
       return sendFile(request, response, cached.file, cached.contentType);
     }
     try {
-      if (startedLocked) throw new HttpError(409, 'OFFLINE_LOCK_ACTIVE');
+      if (blockedAtStart) throw new HttpError(409, blockedAtStart);
       const result = await this.download(tile);
       response.setHeader('X-EFB-Cache', 'FETCHED');
       await sendFile(request, response, result.file, result.contentType);
     } catch (error) {
       if (response.headersSent) throw error;
-      if (this.hub.offlineLock.locked || (error instanceof HttpError && error.message === 'OFFLINE_LOCK_ACTIVE')) {
+      if (this.networkBlock() || (error instanceof HttpError
+        && (error.message === 'OFFLINE_LOCK_ACTIVE' || error.message === 'OFFLINE_PACK_ONLY'))) {
         response.writeHead(204, { 'X-EFB-Cache': 'OFFLINE-MISS', 'Cache-Control': 'no-store' }).end();
         return;
       }
@@ -194,7 +212,7 @@ export class TileProxy {
   }
 
   start(value: unknown) {
-    this.ensureOnline();
+    this.assertNetworkAllowed();
     if (this.job) throw new HttpError(409, 'PREFETCH_ALREADY_RUNNING');
     const request = prefetchRequest(value);
     const totalTiles = estimateTileCount(request.bbox, request.minZoom, request.maxZoom);
@@ -245,7 +263,7 @@ export class TileProxy {
         }
       }
     };
-    await Promise.all(Array.from({ length: 5 }, worker));
+    await Promise.all(Array.from({ length: 4 }, worker));
     if (this.job !== job) return;
     this.job = undefined;
     progress.status = signal.aborted ? 'cancelled' : progress.failedTiles > 0 ? 'error' : 'completed';

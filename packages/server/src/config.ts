@@ -1,9 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { EfbConfig } from '@dcs-efb/shared';
-import { atomicWrite, HttpError, object } from './http-files.js';
+import type { EfbConfig, EfbMapsConfig } from '@dcs-efb/shared';
+import { atomicWrite, HttpError, object, safeName } from './http-files.js';
 
-const defaults: EfbConfig = {
+type ServerConfig = EfbConfig & { maps: EfbMapsConfig };
+
+const defaults: ServerConfig = {
   server: { host: '0.0.0.0', port: 8420, udpPort: 42069 },
   desktop: {
     toggleHotkey: 'Alt+K', clickThroughHotkey: 'Alt+L', ghostOpacity: 0.55,
@@ -19,16 +21,35 @@ const defaults: EfbConfig = {
       dark: 'https://tiles.openfreemap.org/planet/latest/{z}/{x}/{y}.pbf'
     }
   },
-  library: { syncDcsKneeboard: true, dcsSavedGamesPath: '' }
+  library: { syncDcsKneeboard: true, dcsSavedGamesPath: '' },
+  maps: { offlinePackOnly: false, selectedPacks: {} }
 };
 
-function merge(base: unknown, patch: unknown): unknown {
+function selectedPacks(value: unknown): EfbMapsConfig['selectedPacks'] {
+  if (!object(value)) throw new HttpError(400, 'INVALID_CONFIG');
+  for (const [theater, layers] of Object.entries(value)) {
+    if (!safeName(theater) || Object.hasOwn(Object.prototype, theater) || !object(layers)) {
+      throw new HttpError(400, 'INVALID_CONFIG');
+    }
+    for (const [layer, filename] of Object.entries(layers)) {
+      if (!['dark', 'satellite', 'topo'].includes(layer) || typeof filename !== 'string'
+        || !safeName(filename) || !/\.pmtiles$/i.test(filename)) {
+        throw new HttpError(400, 'INVALID_CONFIG');
+      }
+    }
+  }
+  return value as EfbMapsConfig['selectedPacks'];
+}
+
+function merge(base: unknown, patch: unknown, section = ''): unknown {
   if (object(base)) {
     if (!object(patch)) throw new HttpError(400, 'INVALID_CONFIG');
     const result = { ...base };
     for (const [key, value] of Object.entries(patch)) {
       if (!Object.hasOwn(base, key)) throw new HttpError(400, 'INVALID_CONFIG');
-      result[key] = merge(base[key], value);
+      result[key] = section === 'maps' && key === 'selectedPacks'
+        ? selectedPacks(value)
+        : merge(base[key], value, section ? section + '.' + key : key);
     }
     return result;
   }
@@ -38,7 +59,7 @@ function merge(base: unknown, patch: unknown): unknown {
   return patch;
 }
 
-function validate(config: EfbConfig): EfbConfig {
+function validate(config: ServerConfig): ServerConfig {
   const port = (value: number) => Number.isInteger(value) && value >= 1 && value <= 65535;
   const template = (value: string) => /^(https?):$/.test(new URL(value).protocol);
   try {
@@ -67,19 +88,23 @@ async function readOptional(file: string): Promise<unknown> {
 export async function loadConfig(dataDir: string) {
   const file = path.join(dataDir, 'config.json');
   const example = await readOptional(path.join(dataDir, 'config.example.json'));
-  let current = validate(merge(merge(defaults, example), await readOptional(file)) as EfbConfig);
+  let current = validate(merge(merge(defaults, example), await readOptional(file)) as ServerConfig);
   let queue = Promise.resolve();
+  function update(patch: (config: ServerConfig) => unknown) {
+    const saved = queue.then(async () => {
+      const value = patch(current);
+      if (value === undefined) return current;
+      const next = validate(merge(current, value) as ServerConfig);
+      await atomicWrite(file, JSON.stringify(next, null, 2) + '\n');
+      current = next;
+      return next;
+    });
+    queue = saved.then(() => undefined, () => undefined);
+    return saved;
+  }
   return {
     get: () => current,
-    patch(value: unknown) {
-      const saved = queue.then(async () => {
-        const next = validate(merge(current, value) as EfbConfig);
-        await atomicWrite(file, JSON.stringify(next, null, 2) + '\n');
-        current = next;
-        return next;
-      });
-      queue = saved.then(() => undefined, () => undefined);
-      return saved;
-    }
+    patch: (value: unknown) => update(() => value),
+    update
   };
 }

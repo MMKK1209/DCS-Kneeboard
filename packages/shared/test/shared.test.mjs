@@ -2,15 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BUILTIN_THEATERS,
+  buildTheaterPackSummaries,
   computeBra,
   enumerateTiles,
   estimateTileCount,
+  fallbackPacksFromPmtilesList,
   findTheaterById,
   formatDmsCoords,
   formatDurationHm,
   formatF16DedCoords,
+  inferMapPackLayerKind,
+  inferMapPackSchema,
   kgToLbs,
-  normalizeF16Stations
+  matchPackTheaters,
+  normalizeF16Stations,
+  resolveActivePackForLayer
 } from '../dist/index.js';
 
 test('formatF16DedCoords formats Kobuleti coordinates to F-16C DED 3-decimal DDM', () => {
@@ -81,4 +87,42 @@ test('unit conversions format fuel and playtime accurately', () => {
   assert.ok(Math.abs(kgToLbs(3175) - 7000) < 5);
   assert.equal(formatDurationHm(5400), '01:30');
   assert.equal(formatDurationHm(null), '--:--');
+});
+
+test('map pack helpers infer schemas, layers, theater matches, and active selection', () => {
+  assert.equal(inferMapPackSchema('mvt', ['water', 'transportation', 'landuse', 'aeroway']), 'openmaptiles');
+  assert.equal(inferMapPackSchema('mvt', ['water', 'earth', 'roads', 'buildings']), 'protomaps');
+  assert.equal(inferMapPackSchema('jpeg', []), 'raster');
+
+  assert.equal(inferMapPackLayerKind('caucasus-dark.pmtiles', 'mvt'), 'dark');
+  assert.equal(inferMapPackLayerKind('caucasus-satellite.pmtiles', 'jpeg'), 'satellite');
+  assert.equal(inferMapPackLayerKind('sinai-topo.pmtiles', 'png'), 'topo');
+  assert.equal(inferMapPackLayerKind('custom.pmtiles', 'jpeg', 'Custom', 'topo'), 'topo');
+
+  assert.deepEqual(
+    matchPackTheaters({ west: 37.5, south: 41.2, east: 45.0, north: 45.0 }, 'random.pmtiles'),
+    ['Caucasus']
+  );
+  assert.deepEqual(
+    matchPackTheaters({ west: 29.0, south: 27.5, east: 35.8, north: 33.2 }, 'region.pmtiles'),
+    ['Sinai']
+  );
+  assert.deepEqual(matchPackTheaters(null, 'Sinai_dark.pmtiles'), ['Sinai']);
+
+  const packs = [
+    ...fallbackPacksFromPmtilesList([
+      { name: 'caucasus-satellite.pmtiles', sizeBytes: 50_000_000, url: '/api/pmtiles/caucasus-satellite.pmtiles' },
+      { name: 'world-dark.pmtiles', sizeBytes: 80_000_000, url: '/api/pmtiles/world-dark.pmtiles' }
+    ])
+  ];
+  const caucasusSat = resolveActivePackForLayer(packs, 'Caucasus', 'satellite');
+  assert.equal(caucasusSat?.filename, 'caucasus-satellite.pmtiles');
+  const sinaiDark = resolveActivePackForLayer(packs, 'Sinai', 'dark');
+  assert.equal(sinaiDark?.filename, 'world-dark.pmtiles');
+
+  const summaries = buildTheaterPackSummaries(packs, BUILTIN_THEATERS);
+  const caucasusSummary = summaries.find((s) => s.theaterId === 'Caucasus');
+  assert.equal(caucasusSummary?.ready, true);
+  assert.equal(caucasusSummary?.activePackIds.satellite, 'caucasus-satellite.pmtiles');
+  assert.equal(caucasusSummary?.activePackIds.dark, 'world-dark.pmtiles');
 });

@@ -18,6 +18,7 @@
     "dev:server": "npm run dev --workspace=@dcs-efb/server",
     "dev:sim": "npm run dev:sim --workspace=@dcs-efb/server",
     "dev:desktop": "npm run dev --workspace=@dcs-efb/desktop",
+    "pack-map": "node scripts/build-map-pack.mjs",
     "typecheck": "npm run typecheck --workspace=@dcs-efb/shared && npm run typecheck --workspace=@dcs-efb/web && npm run typecheck --workspace=@dcs-efb/desktop"
   },
   "engines": {
