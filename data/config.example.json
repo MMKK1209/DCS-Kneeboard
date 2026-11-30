@@ -23,7 +23,7 @@
     "sources": {
       "satellite": "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
       "topo": "https://a.tile.opentopomap.org/{z}/{x}/{y}.png",
-      "dark": "https://tiles.openfreemap.org/planet/{z}/{x}/{y}.pbf"
+      "dark": "https://tiles.openfreemap.org/planet/latest/{z}/{x}/{y}.pbf"
     }
   },
   "library": {

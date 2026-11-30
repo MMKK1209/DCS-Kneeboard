@@ -61,6 +61,9 @@ export function useEfbClient(): EfbClientApi {
   const demoFuelBurnRef = useRef(0);
   const backendOnlineRef = useRef(false);
 
+  const isHttpOrigin =
+    window.location.protocol === 'http:' || window.location.protocol === 'https:';
+
   const sendWs = useCallback((msg: ClientWsMessage) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -69,6 +72,7 @@ export function useEfbClient(): EfbClientApi {
   }, []);
 
   const refreshLibrary = useCallback(async () => {
+    if (!isHttpOrigin) return;
     try {
       const res = await fetch('/api/library');
       if (res.ok) {
@@ -78,9 +82,10 @@ export function useEfbClient(): EfbClientApi {
     } catch {
       // Backend offline; retain fallback library
     }
-  }, []);
+  }, [isHttpOrigin]);
 
   const refreshCoverage = useCallback(async () => {
+    if (!isHttpOrigin) return;
     try {
       const res = await fetch('/api/cache/coverage');
       if (res.ok) {
@@ -90,9 +95,10 @@ export function useEfbClient(): EfbClientApi {
     } catch {
       // Backend offline; retain fallback coverage
     }
-  }, []);
+  }, [isHttpOrigin]);
 
   const loadStaticApis = useCallback(async () => {
+    if (!isHttpOrigin) return;
     try {
       const [theatersRes, netRes] = await Promise.all([
         fetch('/api/theaters'),
@@ -110,10 +116,16 @@ export function useEfbClient(): EfbClientApi {
     } catch {
       // Backend offline; keep defaults
     }
-  }, [refreshCoverage, refreshLibrary]);
+  }, [isHttpOrigin, refreshCoverage, refreshLibrary]);
 
-  // WebSocket live connection with automatic reconnect
+  // WebSocket live connection with automatic reconnect (only on HTTP/HTTPS origins; app:// runs standalone demo)
   useEffect(() => {
+    if (!isHttpOrigin) {
+      backendOnlineRef.current = false;
+      setBackendOnline(false);
+      return;
+    }
+
     let disposed = false;
     let reconnectTimer: number | null = null;
 
@@ -192,7 +204,7 @@ export function useEfbClient(): EfbClientApi {
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
-  }, [loadStaticApis, refreshCoverage]);
+  }, [isHttpOrigin, loadStaticApis, refreshCoverage]);
 
   // Built-in standalone frontend F-16C preview loop when backend isn't running yet
   useEffect(() => {
@@ -343,7 +355,7 @@ export function useEfbClient(): EfbClientApi {
         return { ok: false, error: '当前已启用作战离线锁，禁止外网预下载。' };
       }
       if (!backendOnline) {
-        return { ok: false, error: '后端服务尚未启动（请待 Codex 完成并启动 packages/server 后执行真机预缓存）。' };
+        return { ok: false, error: '后端服务尚未启动，请先启动本地后端服务后再执行预缓存。' };
       }
       try {
         const res = await fetch('/api/cache/prefetch', {

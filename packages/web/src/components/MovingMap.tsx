@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import maplibregl, { type StyleSpecification } from 'maplibre-gl';
+import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Protocol } from 'pmtiles';
 import {
@@ -18,7 +18,6 @@ import {
   type OwnshipTelemetry,
   type TacticalEntityMarker,
   type TheaterInfo,
-  type TileSourceId,
   type WaypointItem
 } from '@dcs-efb/shared';
 import {
@@ -34,8 +33,8 @@ import {
   Trash2,
   X
 } from 'lucide-react';
-
-type MapLayerMode = 'hsd' | TileSourceId;
+import { buildMapStyle, type MapLayerMode } from '../map/mapStyles';
+import { copyTextWithFallback, selectTextElement } from '../utils/clipboard';
 
 interface InspectedPoint {
   kind: 'airfield' | 'marker' | 'point';
@@ -68,196 +67,6 @@ function ensurePmtilesProtocol() {
   const protocol = new Protocol();
   maplibregl.addProtocol('pmtiles', protocol.tile);
   pmtilesRegistered = true;
-}
-
-function buildGraticuleGeoJson(bbox: BoundingBox): {
-  type: 'FeatureCollection';
-  features: Array<{
-    type: 'Feature';
-    properties: { kind: 'lon' | 'lat'; deg: number };
-    geometry: { type: 'LineString'; coordinates: Array<[number, number]> };
-  }>;
-} {
-  const features: Array<{
-    type: 'Feature';
-    properties: { kind: 'lon' | 'lat'; deg: number };
-    geometry: { type: 'LineString'; coordinates: Array<[number, number]> };
-  }> = [];
-  const minLon = Math.floor(bbox.west) - 4;
-  const maxLon = Math.ceil(bbox.east) + 4;
-  const minLat = Math.floor(bbox.south) - 4;
-  const maxLat = Math.ceil(bbox.north) + 4;
-
-  for (let lon = minLon; lon <= maxLon; lon += 1) {
-    features.push({
-      type: 'Feature',
-      properties: { kind: 'lon', deg: lon },
-      geometry: {
-        type: 'LineString',
-        coordinates: [
-          [lon, minLat],
-          [lon, maxLat]
-        ]
-      }
-    });
-  }
-  for (let lat = minLat; lat <= maxLat; lat += 1) {
-    features.push({
-      type: 'Feature',
-      properties: { kind: 'lat', deg: lat },
-      geometry: {
-        type: 'LineString',
-        coordinates: [
-          [minLon, lat],
-          [maxLon, lat]
-        ]
-      }
-    });
-  }
-  return { type: 'FeatureCollection', features };
-}
-
-function buildMapStyle(
-  layerMode: MapLayerMode,
-  bbox: BoundingBox,
-  pmtilesUrl: string | null
-): StyleSpecification {
-  const sources: StyleSpecification['sources'] = {
-    graticule: {
-      type: 'geojson',
-      data: buildGraticuleGeoJson(bbox)
-    },
-    'theater-bounds': {
-      type: 'geojson',
-      data: {
-        type: 'Feature',
-        properties: {},
-        geometry: {
-          type: 'Polygon',
-          coordinates: [
-            [
-              [bbox.west, bbox.south],
-              [bbox.east, bbox.south],
-              [bbox.east, bbox.north],
-              [bbox.west, bbox.north],
-              [bbox.west, bbox.south]
-            ]
-          ]
-        }
-      }
-    },
-    'mission-route': {
-      type: 'geojson',
-      data: { type: 'FeatureCollection', features: [] }
-    },
-    'heading-vector': {
-      type: 'geojson',
-      data: { type: 'FeatureCollection', features: [] }
-    }
-  };
-
-  const layers: StyleSpecification['layers'] = [
-    {
-      id: 'bg-slate',
-      type: 'background',
-      paint: { 'background-color': '#0c1219' }
-    }
-  ];
-
-  if (layerMode !== 'hsd') {
-    sources['efb-raster'] = {
-      type: 'raster',
-      tiles: [`${window.location.origin}/api/tiles/${layerMode}/{z}/{x}/{y}`],
-      tileSize: 256,
-      maxzoom: 15
-    };
-    layers.push({
-      id: 'efb-raster-layer',
-      type: 'raster',
-      source: 'efb-raster',
-      paint: {
-        'raster-opacity': layerMode === 'satellite' ? 0.92 : 0.88,
-        'raster-brightness-max': layerMode === 'topo' ? 0.86 : 1.0
-      }
-    });
-  } else if (pmtilesUrl) {
-    sources['local-pmtiles'] = {
-      type: 'vector',
-      url: `pmtiles://${window.location.origin}${pmtilesUrl}`
-    };
-    layers.push(
-      {
-        id: 'pm-water',
-        type: 'fill',
-        source: 'local-pmtiles',
-        'source-layer': 'water',
-        paint: { 'fill-color': '#0b1929' }
-      },
-      {
-        id: 'pm-earth',
-        type: 'fill',
-        source: 'local-pmtiles',
-        'source-layer': 'earth',
-        paint: { 'fill-color': '#131b24' }
-      },
-      {
-        id: 'pm-roads',
-        type: 'line',
-        source: 'local-pmtiles',
-        'source-layer': 'roads',
-        paint: { 'line-color': '#273545', 'line-width': 1 }
-      }
-    );
-  }
-
-  layers.push(
-    {
-      id: 'graticule-lines',
-      type: 'line',
-      source: 'graticule',
-      paint: {
-        'line-color': layerMode === 'hsd' ? '#1e2c3c' : 'rgba(148, 163, 184, 0.22)',
-        'line-width': 1,
-        'line-dasharray': [3, 3]
-      }
-    },
-    {
-      id: 'theater-frame',
-      type: 'line',
-      source: 'theater-bounds',
-      paint: {
-        'line-color': 'rgba(56, 189, 248, 0.42)',
-        'line-width': 1.5,
-        'line-dasharray': [6, 4]
-      }
-    },
-    {
-      id: 'route-line',
-      type: 'line',
-      source: 'mission-route',
-      paint: {
-        'line-color': '#38bdf8',
-        'line-width': 2.2,
-        'line-dasharray': [5, 3]
-      }
-    },
-    {
-      id: 'ownship-vector-line',
-      type: 'line',
-      source: 'heading-vector',
-      paint: {
-        'line-color': '#38bdf8',
-        'line-width': 1.6,
-        'line-opacity': 0.78
-      }
-    }
-  );
-
-  return {
-    version: 8,
-    sources,
-    layers
-  };
 }
 
 function projectPoint(lat: number, lon: number, bearingDeg: number, distanceNm: number): [number, number] {
@@ -306,7 +115,9 @@ export function MovingMap({
   const [followMode, setFollowMode] = useState<'north-up' | 'track-up' | 'free'>('north-up');
   const [showAirfields, setShowAirfields] = useState(true);
   const [inspected, setInspected] = useState<InspectedPoint | null>(null);
-  const [copiedDed, setCopiedDed] = useState(false);
+  const [dedCopyState, setDedCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
+  const dedInputRef = useRef<HTMLInputElement | null>(null);
+  const dedCopyTimerRef = useRef<number | null>(null);
 
   const followModeRef = useRef(followMode);
   followModeRef.current = followMode;
@@ -590,14 +401,37 @@ export function MovingMap({
     return { ded, dms, fromOwn, fromBulls };
   }, [inspected, ownship, bullseye, theater.magVarDeg]);
 
+  useEffect(() => {
+    setDedCopyState('idle');
+    if (dedCopyTimerRef.current !== null) {
+      window.clearTimeout(dedCopyTimerRef.current);
+      dedCopyTimerRef.current = null;
+    }
+  }, [inspected]);
+
+  useEffect(() => {
+    return () => {
+      if (dedCopyTimerRef.current !== null) {
+        window.clearTimeout(dedCopyTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleCopyDed = async () => {
     if (!inspectedDetails) return;
-    try {
-      await navigator.clipboard.writeText(inspectedDetails.ded.combined);
-      setCopiedDed(true);
-      window.setTimeout(() => setCopiedDed(false), 1600);
-    } catch {
-      // Clipboard blocked in non-HTTPS mobile browser; silently ignore
+    if (dedCopyTimerRef.current !== null) {
+      window.clearTimeout(dedCopyTimerRef.current);
+      dedCopyTimerRef.current = null;
+    }
+    const result = await copyTextWithFallback(inspectedDetails.ded.combined, dedInputRef.current);
+    setDedCopyState(result);
+    if (result === 'copied') {
+      dedCopyTimerRef.current = window.setTimeout(() => {
+        setDedCopyState('idle');
+        dedCopyTimerRef.current = null;
+      }, 1600);
+    } else {
+      selectTextElement(dedInputRef.current, inspectedDetails.ded.combined.length);
     }
   };
 
@@ -732,14 +566,30 @@ export function MovingMap({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span className="ded-caption">F-16C ICP / DED 格式 (DDM)</span>
               <button className="icon-btn" style={{ height: 22, padding: '0 6px', fontSize: 11 }} onClick={handleCopyDed}>
-                {copiedDed ? <Check size={12} /> : <Copy size={12} />}
-                {copiedDed ? '已复制' : '复制'}
+                {dedCopyState === 'copied' ? <Check size={12} /> : <Copy size={12} />}
+                {dedCopyState === 'copied' ? '已复制' : '复制'}
               </button>
             </div>
             <div className="ded-lines mono">
               <span>{inspectedDetails.ded.lat}</span>
               <span>{inspectedDetails.ded.lon}</span>
             </div>
+            <input
+              ref={dedInputRef}
+              type="text"
+              readOnly
+              aria-label="F-16C DED 完整坐标"
+              className="copy-input mono"
+              style={{ marginTop: 4, fontSize: 11 }}
+              value={inspectedDetails.ded.combined}
+              onFocus={(e) => selectTextElement(e.currentTarget)}
+              onClick={(e) => selectTextElement(e.currentTarget)}
+            />
+            {dedCopyState === 'manual' && (
+              <div className="copy-hint" role="status">
+                无法自动写入剪贴板，已选中完整坐标，请长按或按 Ctrl+C 手动复制。
+              </div>
+            )}
             <div className="mono" style={{ fontSize: 10, color: '#64768a', marginTop: 4 }}>
               DMS: {inspectedDetails.dms.combined}
             </div>

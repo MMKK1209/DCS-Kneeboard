@@ -112,7 +112,7 @@
 
 ### 4.2 地图瓦片代理与作战离线锁（严格红线！）
 * `GET /api/tiles/:source/:z/:x/:y`（`source` ∈ `"satellite" | "topo" | "dark"`）
-  * **规则 1**：优先查找本地磁盘 `data/tile-cache/<source>/<z>/<x>/<y>.<ext>`，命中则返回 `200` + 对应 `Content-Type`（`image/jpeg` / `image/png` / `application/x-protobuf`）+ `X-EFB-Cache: HIT`。
+  * **规则 1**：优先查找本地磁盘 `data/tile-cache/<source>/<z>/<x>/<y>.<ext>`，命中则返回 `200` + 对应 `Content-Type`（`image/jpeg` / `image/png` / `application/vnd.mapbox-vector-tile`）+ `X-EFB-Cache: HIT`。
   * **规则 2（硬性断网锁）**：若本地未命中 **且** `offlineLock.locked === true`（包括 `AIRBORNE_AUTO_LOCK` 与 `MANUAL_LOCK`）：
     * **严禁发起任何外部网络请求**；
     * **必须返回 `204 No Content`** 并附带 `X-EFB-Cache: OFFLINE-MISS`（避免 MapLibre 重试风暴）。

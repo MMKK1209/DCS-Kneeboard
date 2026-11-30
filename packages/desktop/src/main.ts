@@ -1,6 +1,44 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, screen, Tray } from 'electron';
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, protocol, screen, Tray } from 'electron';
+
+const APP_SCHEME = 'app';
+const APP_HOST = 'efb';
+const APP_ENTRY_URL = `${APP_SCHEME}://${APP_HOST}/`;
+const WEB_DIST_DIR = path.resolve(__dirname, '..', '..', 'web', 'dist');
+
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.map': 'application/json; charset=utf-8'
+};
+
+// Must be called before app.whenReady() so app:// behaves as a standard secure origin
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: APP_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true
+    }
+  }
+]);
 
 interface DesktopConfig {
   server: { port: number };
@@ -55,7 +93,191 @@ const SIZE_PRESETS: Record<'compact' | 'standard' | 'wide', [number, number]> = 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let clickThroughEnabled = false;
+let backendWatchTimer: NodeJS.Timeout | null = null;
+let backendProbeInFlight = false;
+let isOfflineMode = false;
 const config = loadConfig();
+
+function getBackendBaseUrl(): string {
+  return `http://127.0.0.1:${config.server.port}`;
+}
+
+function resolveFileWithinDist(distRootReal: string, candidatePath: string): { path: string; size: number } | null {
+  try {
+    const resolvedReal = fs.realpathSync(candidatePath);
+    const rel = path.relative(distRootReal, resolvedReal);
+    if (!rel || path.isAbsolute(rel) || rel === '..' || rel.startsWith(`..${path.sep}`)) {
+      return null;
+    }
+    const stat = fs.statSync(resolvedReal);
+    return stat.isFile() ? { path: resolvedReal, size: stat.size } : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveDistAsset(pathname: string): { path: string; size: number } | null {
+  let distRootReal: string;
+  try {
+    distRootReal = fs.realpathSync(WEB_DIST_DIR);
+  } catch {
+    return null;
+  }
+
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+
+  if (decoded.includes('\0') || decoded.includes('\\')) {
+    return null;
+  }
+
+  const trimmed = decoded.replace(/^\/+/, '');
+  if (!trimmed) {
+    return resolveFileWithinDist(distRootReal, path.join(distRootReal, 'index.html'));
+  }
+
+  const segments = trimmed.split('/').filter((s) => s.length > 0);
+  if (segments.some((s) => s === '.' || s === '..')) {
+    return null;
+  }
+
+  const direct = resolveFileWithinDist(distRootReal, path.join(distRootReal, ...segments));
+  if (direct) return direct;
+
+  // SPA history fallback only for extensionless routes; missing static assets return 404
+  if (!path.extname(trimmed)) {
+    return resolveFileWithinDist(distRootReal, path.join(distRootReal, 'index.html'));
+  }
+  return null;
+}
+
+function registerAppProtocol() {
+  protocol.handle(APP_SCHEME, async (request) => {
+    const method = request.method.toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') {
+      return new Response('Method Not Allowed', { status: 405 });
+    }
+
+    let parsed: URL;
+    try {
+      parsed = new URL(request.url);
+    } catch {
+      return new Response('Bad Request', { status: 400 });
+    }
+
+    if (parsed.hostname.toLowerCase() !== APP_HOST) {
+      return new Response('Not Found', { status: 404 });
+    }
+
+    // Never fall back backend API routes to index.html in offline demo mode
+    if (parsed.pathname.startsWith('/api/tiles/')) {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'X-EFB-Cache': 'OFFLINE-MISS',
+          'Cache-Control': 'no-store'
+        }
+      });
+    }
+    if (parsed.pathname === '/api' || parsed.pathname.startsWith('/api/') || parsed.pathname === '/ws') {
+      return new Response(JSON.stringify({ error: 'BACKEND_OFFLINE' }), {
+        status: 503,
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store'
+        }
+      });
+    }
+
+    const file = resolveDistAsset(parsed.pathname);
+    if (!file) {
+      return new Response('Not Found', { status: 404 });
+    }
+
+    const ext = path.extname(file.path).toLowerCase();
+    const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
+    const headers: Record<string, string> = {
+      'Content-Type': contentType,
+      'Content-Length': String(file.size),
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'no-cache'
+    };
+
+    if (method === 'HEAD') {
+      return new Response(null, { status: 200, headers });
+    }
+
+    const buffer = await fs.promises.readFile(file.path);
+    return new Response(buffer, { status: 200, headers });
+  });
+}
+
+async function probeBackendOnline(timeoutMs = 600): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${getBackendBaseUrl()}/api/health`, {
+      signal: controller.signal,
+      cache: 'no-store'
+    });
+    if (!res.ok) return false;
+    const body = (await res.json().catch(() => null)) as { ok?: unknown } | null;
+    return body?.ok === true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function probeUrlOk(url: string, timeoutMs = 600): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function stopOfflineBackendWatcher() {
+  if (backendWatchTimer) {
+    clearInterval(backendWatchTimer);
+    backendWatchTimer = null;
+  }
+}
+
+function startOfflineBackendWatcher() {
+  if (backendWatchTimer || process.env.EFB_URL) return;
+  backendWatchTimer = setInterval(() => {
+    if (backendProbeInFlight || !isOfflineMode || !mainWindow || mainWindow.isDestroyed()) return;
+    backendProbeInFlight = true;
+    void probeBackendOnline(600)
+      .then(async (online) => {
+        if (!online || !isOfflineMode || !mainWindow || mainWindow.isDestroyed()) return;
+        stopOfflineBackendWatcher();
+        isOfflineMode = false;
+        await mainWindow.loadURL(getBackendBaseUrl());
+      })
+      .catch(() => {
+        // Retry on next interval if transition failed
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          isOfflineMode = true;
+          startOfflineBackendWatcher();
+        }
+      })
+      .finally(() => {
+        backendProbeInFlight = false;
+      });
+  }, 2500);
+}
 
 function applyClickThrough(enabled: boolean) {
   clickThroughEnabled = enabled;
@@ -75,33 +297,20 @@ function toggleWindowVisibility() {
   }
 }
 
-async function resolveTargetUrl(): Promise<{ type: 'url' | 'file'; target: string }> {
+async function resolveTargetUrl(): Promise<{ mode: 'online' | 'offline'; url: string }> {
   if (process.env.EFB_URL) {
-    return { type: 'url', target: process.env.EFB_URL };
+    return { mode: 'online', url: process.env.EFB_URL };
   }
 
-  const probeUrls = [
-    `http://127.0.0.1:${config.server.port}/api/health`,
-    'http://127.0.0.1:5173'
-  ];
-
-  for (const probe of probeUrls) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 600);
-      const res = await fetch(probe, { signal: controller.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const base = probe.replace(/\/api\/health$/, '');
-        return { type: 'url', target: base };
-      }
-    } catch {
-      // Try next candidate
-    }
+  if (await probeBackendOnline(600)) {
+    return { mode: 'online', url: getBackendBaseUrl() };
   }
 
-  const localIndex = path.resolve(__dirname, '..', '..', 'web', 'dist', 'index.html');
-  return { type: 'file', target: localIndex };
+  if (await probeUrlOk('http://127.0.0.1:5173', 600)) {
+    return { mode: 'online', url: 'http://127.0.0.1:5173' };
+  }
+
+  return { mode: 'offline', url: APP_ENTRY_URL };
 }
 
 function createTray() {
@@ -160,15 +369,33 @@ async function createWindow() {
 
   mainWindow.setAlwaysOnTop(true, 'screen-saver');
 
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  mainWindow.webContents.on('did-fail-load', (_event, errorCode, _errorDescription, validatedURL, isMainFrame) => {
+    // Ignore aborted navigations (-3); fall back to offline app:// bundle if an online entry fails
+    if (!isMainFrame || errorCode === -3 || !mainWindow || mainWindow.isDestroyed()) return;
+    if (!validatedURL.startsWith(`${APP_SCHEME}://`)) {
+      isOfflineMode = true;
+      startOfflineBackendWatcher();
+      void mainWindow.loadURL(APP_ENTRY_URL);
+    }
+  });
+
+  mainWindow.on('closed', () => {
+    stopOfflineBackendWatcher();
+    mainWindow = null;
+  });
+
   const resolved = await resolveTargetUrl();
-  if (resolved.type === 'url') {
-    await mainWindow.loadURL(resolved.target);
-  } else {
-    await mainWindow.loadFile(resolved.target);
+  isOfflineMode = resolved.mode === 'offline';
+  await mainWindow.loadURL(resolved.url);
+  if (isOfflineMode) {
+    startOfflineBackendWatcher();
   }
 }
 
 app.whenReady().then(async () => {
+  registerAppProtocol();
   await createWindow();
   createTray();
 
@@ -188,6 +415,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('will-quit', () => {
+  stopOfflineBackendWatcher();
   globalShortcut.unregisterAll();
 });
 

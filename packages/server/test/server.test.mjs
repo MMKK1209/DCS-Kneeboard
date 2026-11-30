@@ -162,6 +162,40 @@ test('locked misses and prefetch cause zero outbound fetches while existing cach
   assert.equal(outbound, 1);
 });
 
+test('fetches and caches dark vector tiles, then serves them without upstream access while locked', async t => {
+  // MVT v2 tile with one polygon in the water layer.
+  const tile = Buffer.from('1a200a05776174657212121803220e0900001a804000008040ff3f000f2880207802', 'hex');
+  const vectorMime = 'application/vnd.mapbox-vector-tile';
+  let outbound = 0;
+  const { get } = await fixture(t, { fetchTile: async () => {
+    outbound++;
+    return new Response(tile, { headers: { 'Content-Type': 'application/x-protobuf' } });
+  } });
+
+  async function assertTile(cacheStatus) {
+    const response = await get('/api/tiles/dark/2/1/1');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('X-EFB-Cache'), cacheStatus);
+    assert.equal(response.headers.get('Content-Type'), vectorMime);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), tile);
+    assert.equal(outbound, 1);
+  }
+
+  await assertTile('FETCHED');
+  await assertTile('HIT');
+
+  const lock = await get('/api/offline-lock', post({ manualLocked: true }));
+  assert.equal(lock.status, 200);
+  assert.equal((await lock.json()).reason, 'MANUAL_LOCK');
+  await assertTile('HIT');
+
+  const miss = await get('/api/tiles/dark/2/2/2');
+  assert.equal(miss.status, 204);
+  assert.equal(miss.headers.get('X-EFB-Cache'), 'OFFLINE-MISS');
+  assert.equal((await miss.arrayBuffer()).byteLength, 0);
+  assert.equal(outbound, 1);
+});
+
 test('engaging the lock cancels queued prefetch and aborts an in-flight fetch', async t => {
   const signals = [];
   const { server, get } = await fixture(t, { fetchTile: async (_url, { signal }) => {

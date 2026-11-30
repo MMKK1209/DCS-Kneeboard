@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import type { NetworkInfo } from '@dcs-efb/shared';
 import { Check, Copy, Smartphone, X } from 'lucide-react';
+import { copyTextWithFallback, selectTextElement } from '../utils/clipboard';
 
 interface MobileConnectModalProps {
   open: boolean;
@@ -12,12 +13,30 @@ interface MobileConnectModalProps {
 
 export function MobileConnectModal({ open, networkInfo, backendOnline, onClose }: MobileConnectModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const urlInputRef = useRef<HTMLInputElement | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const [selectedUrl, setSelectedUrl] = useState(networkInfo.primaryUrl);
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
 
   useEffect(() => {
     setSelectedUrl(networkInfo.primaryUrl);
   }, [networkInfo.primaryUrl]);
+
+  useEffect(() => {
+    setCopyState('idle');
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, [open, selectedUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!open || !canvasRef.current || !selectedUrl) return;
@@ -31,12 +50,19 @@ export function MobileConnectModal({ open, networkInfo, backendOnline, onClose }
   if (!open) return null;
 
   const copyUrl = async () => {
-    try {
-      await navigator.clipboard.writeText(selectedUrl);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // ignore
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    const result = await copyTextWithFallback(selectedUrl, urlInputRef.current);
+    setCopyState(result);
+    if (result === 'copied') {
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopyState('idle');
+        copyTimerRef.current = null;
+      }, 1500);
+    } else {
+      selectTextElement(urlInputRef.current, selectedUrl.length);
     }
   };
 
@@ -72,25 +98,39 @@ export function MobileConnectModal({ open, networkInfo, backendOnline, onClose }
           </select>
         )}
 
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-            padding: '8px 10px',
-            borderRadius: 8,
-            background: '#0f141b',
-            border: '1px solid #263241'
-          }}
-        >
-          <span className="mono" style={{ fontSize: 12, color: '#7dd3fc', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {selectedUrl}
-          </span>
-          <button className="icon-btn" onClick={copyUrl}>
-            {copied ? <Check size={12} /> : <Copy size={12} />}
-            {copied ? '已复制' : '复制'}
-          </button>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              padding: '6px 10px',
+              borderRadius: 8,
+              background: '#0f141b',
+              border: copyState === 'manual' ? '1px solid #f59e0b' : '1px solid #263241'
+            }}
+          >
+            <input
+              ref={urlInputRef}
+              type="text"
+              readOnly
+              aria-label="无线副屏完整访问地址"
+              className="copy-input mono"
+              value={selectedUrl}
+              onFocus={(e) => selectTextElement(e.currentTarget, selectedUrl.length)}
+              onClick={(e) => selectTextElement(e.currentTarget, selectedUrl.length)}
+            />
+            <button className="icon-btn" style={{ flexShrink: 0 }} onClick={copyUrl}>
+              {copyState === 'copied' ? <Check size={12} /> : <Copy size={12} />}
+              {copyState === 'copied' ? '已复制' : '复制'}
+            </button>
+          </div>
+          {copyState === 'manual' && (
+            <div className="copy-hint" role="status">
+              当前浏览器限制自动复制，已选中完整地址，请长按或按 Ctrl+C 手动复制。
+            </div>
+          )}
         </div>
 
         <div style={{ fontSize: 11, color: '#93a4b8', lineHeight: 1.5 }}>
