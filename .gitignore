@@ -5,6 +5,7 @@ build/
 .vite/
 data/tile-cache/
 data/maps/*.pmtiles
+data/theaters/*.json
 data/library/charts/*
 !data/library/charts/.gitkeep
 data/library/manuals/*
