@@ -816,6 +816,13 @@ export function MovingMap({
         })}
       </div>
 
+      {activePack?.schema === 'protomaps' && (
+        <div className="absolute bottom-0 left-2.5 z-16 rounded-t bg-background/90 px-1 text-[9px] text-muted-foreground">
+          © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">OpenStreetMap</a>
+          {' · Protomaps'}
+        </div>
+      )}
+
       {/* Bottom-Left Inspected Point / Airfield / F-16 DED Coordinate Inspector */}
       {inspected && inspectedDetails && (
         <Card className="absolute bottom-3 left-2.5 z-20 max-h-[55%] w-[min(360px,calc(100%-20px))] overflow-y-auto bg-card/95 py-3 shadow-xl backdrop-blur-md">

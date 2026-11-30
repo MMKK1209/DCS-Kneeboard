@@ -1,13 +1,19 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, protocol, screen, shell, Tray } from 'electron';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, protocol, screen, shell, Tray } from 'electron';
 
 const APP_SCHEME = 'app';
 const APP_HOST = 'efb';
 const APP_ENTRY_URL = `${APP_SCHEME}://${APP_HOST}/`;
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
 const WEB_DIST_DIR = path.resolve(__dirname, '..', '..', 'web', 'dist');
-const MAPS_DIR = path.join(REPO_ROOT, 'data', 'maps');
+const BUNDLED_DATA_DIR = path.join(REPO_ROOT, 'data');
+const DATA_DIR = app.isPackaged ? path.join(app.getPath('userData'), 'data') : BUNDLED_DATA_DIR;
+const MAPS_DIR = path.join(DATA_DIR, 'maps');
+const runFile = promisify(execFile);
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -65,10 +71,10 @@ const DEFAULT_CONFIG: DesktopConfig = {
 };
 
 function loadConfig(): DesktopConfig {
-  const repoRoot = path.resolve(__dirname, '..', '..', '..');
   const candidates = [
-    path.join(repoRoot, 'data', 'config.json'),
-    path.join(repoRoot, 'data', 'config.example.json')
+    path.join(DATA_DIR, 'config.json'),
+    path.join(DATA_DIR, 'config.example.json'),
+    path.join(BUNDLED_DATA_DIR, 'config.example.json')
   ];
   for (const file of candidates) {
     if (fs.existsSync(file)) {
@@ -98,10 +104,63 @@ let clickThroughEnabled = false;
 let backendWatchTimer: NodeJS.Timeout | null = null;
 let backendProbeInFlight = false;
 let isOfflineMode = false;
+let packagedBackend: { port: number; close: () => Promise<void> } | null = null;
+let installingDcsScripts = false;
 const config = loadConfig();
 
 function getBackendBaseUrl(): string {
-  return `http://127.0.0.1:${config.server.port}`;
+  return `http://127.0.0.1:${packagedBackend?.port ?? config.server.port}`;
+}
+
+async function startPackagedBackend(): Promise<void> {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const userDefaults = path.join(DATA_DIR, 'config.example.json');
+  if (!fs.existsSync(userDefaults)) {
+    for (const directory of ['library', 'maps']) {
+      fs.cpSync(path.join(BUNDLED_DATA_DIR, directory), path.join(DATA_DIR, directory), {
+        recursive: true, force: false
+      });
+    }
+    fs.copyFileSync(path.join(BUNDLED_DATA_DIR, 'config.example.json'), userDefaults);
+  }
+  for (const directory of ['charts', 'manuals']) {
+    fs.mkdirSync(path.join(DATA_DIR, 'library', directory), { recursive: true });
+  }
+
+  const backendUrl = pathToFileURL(path.join(REPO_ROOT, 'packages', 'server', 'dist', 'index.mjs')).href;
+  const { startServer } = await import(backendUrl);
+  packagedBackend = await startServer({ dataDir: DATA_DIR, webDir: WEB_DIST_DIR });
+}
+
+async function installDcsScripts(): Promise<void> {
+  if (installingDcsScripts) return;
+  installingDcsScripts = true;
+  try {
+    let savedGames = path.join(app.getPath('home'), 'Saved Games');
+    const hasProfile = ['DCS', 'DCS.openbeta'].some((profile) =>
+      fs.statSync(path.join(savedGames, profile), { throwIfNoEntry: false })?.isDirectory());
+    if (!hasProfile) {
+      const choice = await dialog.showOpenDialog({
+        title: '选择包含 DCS 或 DCS.openbeta 的 Saved Games 文件夹',
+        defaultPath: app.getPath('home'),
+        properties: ['openDirectory']
+      });
+      if (choice.canceled || !choice.filePaths[0]) return;
+      savedGames = choice.filePaths[0];
+    }
+
+    const powershell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32',
+      'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const script = path.join(REPO_ROOT, 'scripts', 'install-dcs-scripts.ps1');
+    await runFile(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      '-File', script, '-SavedGamesPath', savedGames], { windowsHide: true });
+    await dialog.showMessageBox({ type: 'info', title: 'DCS 脚本已安装',
+      message: '启动或重启 DCS 后，进入座舱即可接收实时数据。' });
+  } catch (error) {
+    dialog.showErrorBox('DCS 脚本安装失败', error instanceof Error ? error.message : String(error));
+  } finally {
+    installingDcsScripts = false;
+  }
 }
 
 function resolveFileWithinDist(distRootReal: string, candidatePath: string): { path: string; size: number } | null {
@@ -300,6 +359,8 @@ function toggleWindowVisibility() {
 }
 
 async function resolveTargetUrl(): Promise<{ mode: 'online' | 'offline'; url: string }> {
+  if (packagedBackend) return { mode: 'online', url: getBackendBaseUrl() };
+
   if (process.env.EFB_URL) {
     return { mode: 'online', url: process.env.EFB_URL };
   }
@@ -345,6 +406,10 @@ function createTray() {
     { label: '宽屏横置 (828×648)', click: () => mainWindow?.setSize(...SIZE_PRESETS.wide) },
     { label: '归位到右下角', click: resetWindowPosition },
     { type: 'separator' },
+    ...(app.isPackaged ? [
+      { label: '安装 DCS 遥测脚本', click: () => void installDcsScripts() },
+      { label: '打开 EFB 数据目录', click: () => void shell.openPath(DATA_DIR) }
+    ] : []),
     { label: '退出 Viper EFB', click: () => app.quit() }
   ]);
   tray.setContextMenu(menu);
@@ -380,7 +445,10 @@ async function createWindow() {
 
   mainWindow.setAlwaysOnTop(true, 'screen-saver');
 
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url === 'https://www.openstreetmap.org/copyright') void shell.openExternal(url).catch(console.error);
+    return { action: 'deny' };
+  });
 
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, _errorDescription, validatedURL, isMainFrame) => {
     // Ignore aborted navigations (-3); fall back to offline app:// bundle if an online entry fails
@@ -405,8 +473,9 @@ async function createWindow() {
   }
 }
 
-app.whenReady().then(async () => {
+async function startDesktop() {
   registerAppProtocol();
+  if (app.isPackaged) await startPackagedBackend();
   await createWindow();
   createTray();
 
@@ -436,6 +505,28 @@ app.whenReady().then(async () => {
 
   globalShortcut.register(config.desktop.toggleHotkey, toggleWindowVisibility);
   globalShortcut.register(config.desktop.clickThroughHotkey, () => applyClickThrough(!clickThroughEnabled));
+}
+
+if (app.isPackaged && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => mainWindow?.show());
+  void app.whenReady().then(startDesktop).catch((error: unknown) => {
+    dialog.showErrorBox('DCS Kneeboard 启动失败', error instanceof Error ? error.message : String(error));
+    app.quit();
+  });
+}
+
+let closingPackagedBackend = false;
+app.on('before-quit', (event) => {
+  if (!packagedBackend) return;
+  event.preventDefault();
+  if (closingPackagedBackend) return;
+  closingPackagedBackend = true;
+  void packagedBackend.close().catch(console.error).finally(() => {
+    packagedBackend = null;
+    app.quit();
+  });
 });
 
 app.on('will-quit', () => {
