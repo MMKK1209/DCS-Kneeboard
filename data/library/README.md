@@ -5,7 +5,7 @@
 ## 目录结构
 
 * `charts/`：放入机场平面图、进近图、频率表图片（`.png` / `.jpg` / `.webp`）或单页航图 PDF。
-* `manuals/`：放入战机 PDF 手册（支持页码记忆与夜间反色护眼阅读）。
+* `manuals/`：放入战机 PDF 手册（支持页码记忆）。
 * `checklists/`：存放交互式检查单 JSON（已预置 `f16c-block50.json`，可自行复制修改）。
 * `../maps/`：可选放入 **Protomaps `.pmtiles`** 单文件剧场离线矢量地图包（彻底永久离线）。
 

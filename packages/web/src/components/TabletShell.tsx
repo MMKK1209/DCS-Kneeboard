@@ -9,7 +9,6 @@ import {
   Map as MapIcon,
   Maximize2,
   Minimize2,
-  Moon,
   PlaneTakeoff,
   Smartphone,
   Unlock,
@@ -52,7 +51,6 @@ export function TabletShell({
   const isDesktopElectron = Boolean(window.efbDesktop?.isDesktop);
   const [isMobileViewport, setIsMobileViewport] = useState(() => window.innerWidth <= 768);
   const [showTabletFrame, setShowTabletFrame] = useState(true);
-  const [nightTint, setNightTint] = useState(false);
   const [ghostMode, setGhostMode] = useState(false);
   const [zuluTime, setZuluTime] = useState(() => new Date().toISOString().slice(11, 16) + 'Z');
 
@@ -97,7 +95,7 @@ export function TabletShell({
 
   return (
     <div className={`tablet-viewport ${framed ? 'desktop-framed' : ''}`}>
-      <div className={`tablet-chassis ${nightTint ? 'night-tint' : ''} ${ghostMode ? 'ghost-mode' : ''}`}>
+      <div className={`tablet-chassis ${ghostMode ? 'ghost-mode' : ''}`}>
         {/* Clean Modern Tablet Status Bar */}
         <header className={`status-bar ${isDesktopElectron ? 'draggable' : ''}`}>
           <div className="status-group">
@@ -152,14 +150,6 @@ export function TabletShell({
             <span className="mono" style={{ fontSize: 11, color: '#93a4b8', padding: '0 2px' }}>
               {zuluTime}
             </span>
-
-            <button
-              className={`icon-btn ${nightTint ? 'active' : ''}`}
-              onClick={() => setNightTint((v) => !v)}
-              title="夜间座舱护眼滤镜"
-            >
-              <Moon size={13} />
-            </button>
 
             <button className="icon-btn" onClick={onOpenMobileModal} title="手机/平板扫码副屏连接">
               <Smartphone size={13} />

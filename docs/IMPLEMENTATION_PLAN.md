@@ -29,7 +29,7 @@
    * M61A1 20mm 余弹、箔条/热焰弹、美制磅（`LBS`）内外油量、可调 Bingo 警戒线与实时续航 `PLAYTIME`。
 3. **`DOCS`（离线航图、战机手册与交互式检查单）**：
    * `CHARTS`：高清机场航图与可选只读同步 `Saved Games\DCS\Kneeboard\F-16C_50\` 图片，支持缩放平移；
-   * `MANUALS`：本地离线 `pdfjs-dist` PDF 手册阅读器（支持 Chuck's Guide / ED 官方手册、页码记忆与**夜间反色护眼**）；
+   * `MANUALS`：本地离线 `pdfjs-dist` PDF 手册阅读器（支持 Chuck's Guide / ED 官方手册、页码记忆）；
    * `CHECKLISTS`：内置 F-16CM Block 50 交互式勾选检查单（冷启动 / 起飞前 / Fence In / 着陆 / 紧急处置）。
 4. **`CACHE`（起飞前离线预备与作战断网锁）**：
    * 高加索 / 西奈 / 当前视口一键预下载瓦片、缩放深度选择、进度监控与覆盖状态提示；

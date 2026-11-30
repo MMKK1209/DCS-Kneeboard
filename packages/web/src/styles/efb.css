@@ -83,16 +83,6 @@ body.standalone-browser {
     0 14px 36px rgba(0, 0, 0, 0.55);
 }
 
-.tablet-chassis.night-tint::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: rgba(180, 60, 12, 0.14);
-  mix-blend-mode: multiply;
-  z-index: 90;
-}
-
 .tablet-chassis.ghost-mode {
   opacity: 0.62;
 }
@@ -719,10 +709,6 @@ body.standalone-browser {
   align-items: flex-start;
   justify-content: center;
   padding: 12px;
-}
-
-.night-invert {
-  filter: invert(0.92) hue-rotate(180deg) contrast(1.04);
 }
 
 .checklist-item {
