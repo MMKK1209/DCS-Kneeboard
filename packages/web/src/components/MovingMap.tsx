@@ -37,6 +37,10 @@ import {
 } from 'lucide-react';
 import { buildMapStyle, type MapLayerMode } from '../map/mapStyles';
 import { copyTextWithFallback, selectTextElement } from '../utils/clipboard';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 
 interface InspectedPoint {
   kind: 'airfield' | 'marker' | 'point';
@@ -203,6 +207,16 @@ export function MovingMap({
       }
     });
 
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => {
+            if (mapDivRef.current && mapDivRef.current.clientWidth > 0 && mapDivRef.current.clientHeight > 0) {
+              map.resize();
+            }
+          })
+        : null;
+    resizeObserver?.observe(mapDivRef.current);
+
     map.on('click', (e) => {
       setInspected({
         kind: 'point',
@@ -227,6 +241,7 @@ export function MovingMap({
       .addTo(map);
 
     return () => {
+      resizeObserver?.disconnect();
       ownshipMarkerRef.current?.remove();
       airfieldMarkersRef.current.forEach((m) => m.remove());
       routeMarkersRef.current.forEach((m) => m.remove());
@@ -511,38 +526,51 @@ export function MovingMap({
   };
 
   return (
-    <div className={`map-container-wrap ${compactAirfields ? 'airfields-compact' : ''}`}>
-      <div ref={mapDivRef} className="map-canvas" />
+    <div
+      className={cn(
+        'relative h-full w-full bg-[#090b0f]',
+        compactAirfields && 'airfields-compact'
+      )}
+    >
+      <div ref={mapDivRef} className="h-full w-full" />
 
       {/* Top Flight Telemetry Tape */}
       {ownshipStats && (
-        <div className="map-flight-tape">
-          <div className="tape-cell">
-            <span className="tape-label">HDG</span>
-            <span className="tape-value mono">{String(ownshipStats.hdgMag).padStart(3, '0')}°</span>
+        <div className="pointer-events-none absolute top-2.5 right-14 left-2.5 z-15 flex flex-wrap gap-1.5">
+          <div className="flex items-baseline gap-1.5 rounded-lg border bg-background/85 px-2.5 py-1 shadow-sm backdrop-blur-md">
+            <span className="text-[10px] font-semibold text-muted-foreground">HDG</span>
+            <span className="mono text-xs font-bold text-foreground">
+              {String(ownshipStats.hdgMag).padStart(3, '0')}°
+            </span>
           </div>
-          <div className="tape-cell">
-            <span className="tape-label">IAS</span>
-            <span className="tape-value mono">{ownshipStats.ias}</span>
-            <span className="tape-unit">KT</span>
+          <div className="flex items-baseline gap-1.5 rounded-lg border bg-background/85 px-2.5 py-1 shadow-sm backdrop-blur-md">
+            <span className="text-[10px] font-semibold text-muted-foreground">IAS</span>
+            <span className="mono text-xs font-bold text-foreground">{ownshipStats.ias}</span>
+            <span className="text-[10px] text-muted-foreground">KT</span>
           </div>
-          <div className="tape-cell">
-            <span className="tape-label">ALT</span>
-            <span className="tape-value mono">{ownshipStats.msl.toLocaleString()}</span>
-            <span className="tape-unit">FT</span>
+          <div className="flex items-baseline gap-1.5 rounded-lg border bg-background/85 px-2.5 py-1 shadow-sm backdrop-blur-md">
+            <span className="text-[10px] font-semibold text-muted-foreground">ALT</span>
+            <span className="mono text-xs font-bold text-foreground">
+              {ownshipStats.msl.toLocaleString()}
+            </span>
+            <span className="text-[10px] text-muted-foreground">FT</span>
           </div>
-          <div className="tape-cell">
-            <span className="tape-label">AGL</span>
-            <span className="tape-value mono">{ownshipStats.agl.toLocaleString()}</span>
+          <div className="flex items-baseline gap-1.5 rounded-lg border bg-background/85 px-2.5 py-1 shadow-sm backdrop-blur-md">
+            <span className="text-[10px] font-semibold text-muted-foreground">AGL</span>
+            <span className="mono text-xs font-bold text-foreground">
+              {ownshipStats.agl.toLocaleString()}
+            </span>
           </div>
-          <div className="tape-cell">
-            <span className="tape-label">M</span>
-            <span className="tape-value mono">{ownshipStats.mach.toFixed(2)}</span>
+          <div className="flex items-baseline gap-1.5 rounded-lg border bg-background/85 px-2.5 py-1 shadow-sm backdrop-blur-md">
+            <span className="text-[10px] font-semibold text-muted-foreground">M</span>
+            <span className="mono text-xs font-bold text-foreground">
+              {ownshipStats.mach.toFixed(2)}
+            </span>
           </div>
           {ownshipStats.bullseyeBra && (
-            <div className="tape-cell">
-              <span className="tape-label">BULLS</span>
-              <span className="tape-value mono">
+            <div className="flex items-baseline gap-1.5 rounded-lg border bg-background/85 px-2.5 py-1 shadow-sm backdrop-blur-md">
+              <span className="text-[10px] font-semibold text-muted-foreground">BULLS</span>
+              <span className="mono text-xs font-bold text-foreground">
                 {String(Math.round(ownshipStats.bullseyeBra.bearingMagDeg)).padStart(3, '0')}/
                 {Math.round(ownshipStats.bullseyeBra.distanceNm)}
               </span>
@@ -553,22 +581,34 @@ export function MovingMap({
 
       {/* Multiplayer Export Restriction Graceful Notice */}
       {connection.status === 'MP_RESTRICTED' && (
-        <div className="mp-banner">
+        <div className="absolute top-14 right-14 left-2.5 z-18 rounded-lg border border-red-500/45 bg-red-950/90 px-3 py-1.5 text-[11px] text-red-100 shadow-sm backdrop-blur-md">
           当前联机服务器关闭了自机导出（allow_ownship_export = false），已切换至离线战术航图与手动坐标模式。
         </div>
       )}
 
       {/* Right-Edge Tactical Map Controls */}
-      <div className="map-controls">
-        <button
-          className={`map-ctrl-btn ${followMode === 'track-up' ? 'active' : ''}`}
+      <div className="absolute top-2.5 right-2.5 z-16 flex flex-col gap-1.5">
+        <Button
+          variant="outline"
+          size="icon"
+          className={cn(
+            'size-9 bg-background/88 backdrop-blur-md dark:bg-background/88 dark:hover:bg-accent/95',
+            followMode === 'track-up' &&
+              'border-sky-500/60 bg-sky-500/20 text-sky-300 dark:border-sky-500/60 dark:bg-sky-950/85 dark:text-sky-300'
+          )}
           title="切换北向上 / 航向向上"
           onClick={() => setFollowMode((m) => (m === 'track-up' ? 'north-up' : 'track-up'))}
         >
-          {followMode === 'track-up' ? <Navigation size={16} /> : <Compass size={16} />}
-        </button>
-        <button
-          className={`map-ctrl-btn ${followMode !== 'free' ? 'active' : ''}`}
+          {followMode === 'track-up' ? <Navigation className="size-4" /> : <Compass className="size-4" />}
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
+          className={cn(
+            'size-9 bg-background/88 backdrop-blur-md dark:bg-background/88 dark:hover:bg-accent/95',
+            followMode !== 'free' &&
+              'border-sky-500/60 bg-sky-500/20 text-sky-300 dark:border-sky-500/60 dark:bg-sky-950/85 dark:text-sky-300'
+          )}
           title="回中锁定自机"
           onClick={() => {
             setFollowMode('north-up');
@@ -577,33 +617,43 @@ export function MovingMap({
             }
           }}
         >
-          <Crosshair size={16} />
-        </button>
-        <button
-          className={`map-ctrl-btn ${showAirfields ? 'active' : ''}`}
+          <Crosshair className="size-4" />
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
+          className={cn(
+            'size-9 bg-background/88 font-bold backdrop-blur-md dark:bg-background/88 dark:hover:bg-accent/95',
+            showAirfields &&
+              'border-sky-500/60 bg-sky-500/20 text-sky-300 dark:border-sky-500/60 dark:bg-sky-950/85 dark:text-sky-300'
+          )}
           title="显示/隐藏 DCS 校准机场层"
           onClick={() => setShowAirfields((v) => !v)}
         >
           AF
-        </button>
-        <button
-          className="map-ctrl-btn"
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
+          className="size-9 bg-background/88 backdrop-blur-md dark:bg-background/88 dark:hover:bg-accent/95"
           title="放大"
           onClick={() => mapRef.current?.zoomIn({ duration: 180 })}
         >
-          <Plus size={16} />
-        </button>
-        <button
-          className="map-ctrl-btn"
+          <Plus className="size-4" />
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
+          className="size-9 bg-background/88 backdrop-blur-md dark:bg-background/88 dark:hover:bg-accent/95"
           title="缩小"
           onClick={() => mapRef.current?.zoomOut({ duration: 180 })}
         >
-          <Minus size={16} />
-        </button>
+          <Minus className="size-4" />
+        </Button>
       </div>
 
       {/* Bottom-Right Map Layer Switcher */}
-      <div className="map-layer-bar">
+      <div className="absolute right-2.5 bottom-3 z-16 flex items-center gap-0.5 rounded-lg border bg-background/90 p-1 shadow-md backdrop-blur-md">
         {(
           [
             ['hsd', 'HSD网格'],
@@ -631,19 +681,42 @@ export function MovingMap({
                     : offlineLock.locked
                       ? '作战离线锁生效中：仅读取本地已预缓存的瓦片'
                       : `切换至${label}底图（在线/本地缓存）`;
+          const active = layerMode === id;
           return (
             <button
               key={id}
-              className={`layer-chip ${layerMode === id ? 'active' : ''}`}
+              type="button"
+              className={cn(
+                'layer-chip inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-colors',
+                active
+                  ? 'active bg-primary text-primary-foreground font-semibold shadow-xs'
+                  : 'text-muted-foreground hover:bg-accent hover:text-foreground'
+              )}
               onClick={() => {
                 userPickedLayerRef.current = true;
                 setLayerMode(id);
               }}
               title={title}
             >
-              {(pack || hasHdOverlay) && <span className="pack-dot" aria-hidden="true" />}
-              {label}
-              {hasHdOverlay && <span className="hd-badge">HD</span>}
+              {(pack || hasHdOverlay) && (
+                <span
+                  className="inline-block size-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(34,197,94,0.8)]"
+                  aria-hidden="true"
+                />
+              )}
+              <span>{label}</span>
+              {hasHdOverlay && (
+                <span
+                  className={cn(
+                    'rounded px-1 text-[9px] leading-3.5 font-extrabold',
+                    active
+                      ? 'bg-zinc-950 text-sky-400'
+                      : 'border border-sky-500/45 bg-sky-500/20 text-sky-200'
+                  )}
+                >
+                  HD
+                </span>
+              )}
             </button>
           );
         })}
@@ -651,135 +724,147 @@ export function MovingMap({
 
       {/* Bottom-Left Inspected Point / Airfield / F-16 DED Coordinate Inspector */}
       {inspected && inspectedDetails && (
-        <div className="map-inspector">
-          <div className="inspector-header">
-            <span className="inspector-title">{inspected.title}</span>
-            <button className="icon-btn" onClick={() => setInspected(null)} title="关闭">
-              <X size={14} />
-            </button>
-          </div>
+        <Card className="absolute bottom-3 left-2.5 z-20 max-h-[55%] w-[min(360px,calc(100%-20px))] overflow-y-auto bg-card/95 py-3 shadow-xl backdrop-blur-md">
+          <CardHeader className="px-3">
+            <CardTitle>{inspected.title}</CardTitle>
+            <CardAction>
+              <Button variant="ghost" size="icon-xs" onClick={() => setInspected(null)} title="关闭">
+                <X className="size-3.5" />
+              </Button>
+            </CardAction>
+          </CardHeader>
 
-          <div className="ded-box">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span className="ded-caption">F-16C ICP / DED 格式 (DDM)</span>
-              <button className="icon-btn" style={{ height: 22, padding: '0 6px', fontSize: 11 }} onClick={handleCopyDed}>
-                {dedCopyState === 'copied' ? <Check size={12} /> : <Copy size={12} />}
-                {dedCopyState === 'copied' ? '已复制' : '复制'}
-              </button>
-            </div>
-            <div className="ded-lines mono">
-              <span>{inspectedDetails.ded.lat}</span>
-              <span>{inspectedDetails.ded.lon}</span>
-            </div>
-            <input
-              ref={dedInputRef}
-              type="text"
-              readOnly
-              aria-label="F-16C DED 完整坐标"
-              className="copy-input mono"
-              style={{ marginTop: 4, fontSize: 11 }}
-              value={inspectedDetails.ded.combined}
-              onFocus={(e) => selectTextElement(e.currentTarget)}
-              onClick={(e) => selectTextElement(e.currentTarget)}
-            />
-            {dedCopyState === 'manual' && (
-              <div className="copy-hint" role="status">
-                无法自动写入剪贴板，已选中完整坐标，请长按或按 Ctrl+C 手动复制。
+          <CardContent className="flex flex-col gap-2.5 px-3">
+            <div className="rounded-lg border border-sky-500/35 bg-background/90 p-2.5">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold text-sky-400">
+                  F-16C ICP / DED 格式 (DDM)
+                </span>
+                <Button variant="secondary" size="xs" onClick={handleCopyDed}>
+                  {dedCopyState === 'copied' ? <Check className="size-3" /> : <Copy className="size-3" />}
+                  {dedCopyState === 'copied' ? '已复制' : '复制'}
+                </Button>
               </div>
-            )}
-            <div className="mono" style={{ fontSize: 10, color: '#64768a', marginTop: 4 }}>
-              DMS: {inspectedDetails.dms.combined}
+              <div className="mono flex flex-col gap-0.5 text-sm font-bold text-sky-100">
+                <span>{inspectedDetails.ded.lat}</span>
+                <span>{inspectedDetails.ded.lon}</span>
+              </div>
+              <Input
+                ref={dedInputRef}
+                type="text"
+                readOnly
+                aria-label="F-16C DED 完整坐标"
+                className="mono mt-1.5 h-7 border-border/60 bg-transparent px-2 text-[11px] text-sky-300"
+                value={inspectedDetails.ded.combined}
+                onFocus={(e) => selectTextElement(e.currentTarget)}
+                onClick={(e) => selectTextElement(e.currentTarget)}
+              />
+              {dedCopyState === 'manual' && (
+                <div
+                  role="status"
+                  className="mt-1.5 rounded-md border border-amber-500/35 bg-amber-500/12 px-2 py-1 text-[11px] text-amber-300 select-text"
+                >
+                  无法自动写入剪贴板，已选中完整坐标，请长按或按 Ctrl+C 手动复制。
+                </div>
+              )}
+              <div className="mono mt-1.5 text-[10px] text-muted-foreground">
+                DMS: {inspectedDetails.dms.combined}
+              </div>
             </div>
-          </div>
 
-          <div className="meta-grid">
-            {inspectedDetails.fromOwn && (
-              <div className="meta-cell">
-                <div className="meta-cell-k">距自机 BRA / ETE</div>
-                <div className="meta-cell-v mono">
-                  {String(Math.round(inspectedDetails.fromOwn.bearingMagDeg)).padStart(3, '0')}° /{' '}
-                  {inspectedDetails.fromOwn.distanceNm.toFixed(1)} NM ·{' '}
-                  {formatDurationMs(inspectedDetails.fromOwn.eteSeconds)}
-                </div>
-              </div>
-            )}
-            {inspectedDetails.fromBulls && (
-              <div className="meta-cell">
-                <div className="meta-cell-k">相对 Bullseye</div>
-                <div className="meta-cell-v mono">
-                  {String(Math.round(inspectedDetails.fromBulls.bearingMagDeg)).padStart(3, '0')}° /{' '}
-                  {inspectedDetails.fromBulls.distanceNm.toFixed(1)} NM
-                </div>
-              </div>
-            )}
-            {inspected.airfield && (
-              <>
-                <div className="meta-cell">
-                  <div className="meta-cell-k">跑道 / 标高</div>
-                  <div className="meta-cell-v mono">
-                    RWY {inspected.airfield.runways} · {inspected.airfield.elevationFt} ft
+            <div className="grid grid-cols-2 gap-1.5">
+              {inspectedDetails.fromOwn && (
+                <div className="rounded-lg border bg-background/60 px-2 py-1.5">
+                  <div className="text-[10px] text-muted-foreground">距自机 BRA / ETE</div>
+                  <div className="mono mt-0.5 text-[11px] font-semibold">
+                    {String(Math.round(inspectedDetails.fromOwn.bearingMagDeg)).padStart(3, '0')}° /{' '}
+                    {inspectedDetails.fromOwn.distanceNm.toFixed(1)} NM ·{' '}
+                    {formatDurationMs(inspectedDetails.fromOwn.eteSeconds)}
                   </div>
                 </div>
-                <div className="meta-cell">
-                  <div className="meta-cell-k">TACAN / ILS</div>
-                  <div className="meta-cell-v mono">
-                    {inspected.airfield.tacan ?? '—'} / {inspected.airfield.ils ?? '—'}
+              )}
+              {inspectedDetails.fromBulls && (
+                <div className="rounded-lg border bg-background/60 px-2 py-1.5">
+                  <div className="text-[10px] text-muted-foreground">相对 Bullseye</div>
+                  <div className="mono mt-0.5 text-[11px] font-semibold">
+                    {String(Math.round(inspectedDetails.fromBulls.bearingMagDeg)).padStart(3, '0')}° /{' '}
+                    {inspectedDetails.fromBulls.distanceNm.toFixed(1)} NM
                   </div>
                 </div>
-                <div className="meta-cell" style={{ gridColumn: '1 / -1' }}>
-                  <div className="meta-cell-k">塔台频率 (UHF / VHF)</div>
-                  <div className="meta-cell-v mono">
-                    UHF {inspected.airfield.towerUhf ?? '—'} MHz · VHF {inspected.airfield.towerVhf ?? '—'} MHz
+              )}
+              {inspected.airfield && (
+                <>
+                  <div className="rounded-lg border bg-background/60 px-2 py-1.5">
+                    <div className="text-[10px] text-muted-foreground">跑道 / 标高</div>
+                    <div className="mono mt-0.5 text-[11px] font-semibold">
+                      RWY {inspected.airfield.runways} · {inspected.airfield.elevationFt} ft
+                    </div>
                   </div>
-                </div>
-              </>
-            )}
-          </div>
+                  <div className="rounded-lg border bg-background/60 px-2 py-1.5">
+                    <div className="text-[10px] text-muted-foreground">TACAN / ILS</div>
+                    <div className="mono mt-0.5 text-[11px] font-semibold">
+                      {inspected.airfield.tacan ?? '—'} / {inspected.airfield.ils ?? '—'}
+                    </div>
+                  </div>
+                  <div className="col-span-2 rounded-lg border bg-background/60 px-2 py-1.5">
+                    <div className="text-[10px] text-muted-foreground">塔台频率 (UHF / VHF)</div>
+                    <div className="mono mt-0.5 text-[11px] font-semibold">
+                      UHF {inspected.airfield.towerUhf ?? '—'} MHz · VHF{' '}
+                      {inspected.airfield.towerVhf ?? '—'} MHz
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
 
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {inspected.kind === 'point' && (
-              <button
-                className="btn-primary"
+            <div className="flex flex-wrap gap-1.5">
+              {inspected.kind === 'point' && (
+                <Button
+                  variant="default"
+                  size="sm"
+                  onClick={() => {
+                    const idx = markers.length + 1;
+                    onAddMarker({
+                      source: 'manual',
+                      affiliation: 'mark',
+                      label: `MK ${idx}`,
+                      lat: inspected.lat,
+                      lon: inspected.lon
+                    });
+                    setInspected(null);
+                  }}
+                >
+                  <MapPin className="size-3.5" />
+                  保存战术标点
+                </Button>
+              )}
+              {inspected.kind === 'marker' && inspected.marker && (
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => {
+                    onRemoveMarker(inspected.marker!.id);
+                    setInspected(null);
+                  }}
+                >
+                  <Trash2 className="size-3.5" />
+                  删除标点
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => {
-                  const idx = markers.length + 1;
-                  onAddMarker({
-                    source: 'manual',
-                    affiliation: 'mark',
-                    label: `MK ${idx}`,
-                    lat: inspected.lat,
-                    lon: inspected.lon
-                  });
+                  onSetBullseye(inspected.lat, inspected.lon);
                   setInspected(null);
                 }}
               >
-                <MapPin size={13} />
-                保存战术标点
-              </button>
-            )}
-            {inspected.kind === 'marker' && inspected.marker && (
-              <button
-                className="btn-danger"
-                onClick={() => {
-                  onRemoveMarker(inspected.marker!.id);
-                  setInspected(null);
-                }}
-              >
-                <Trash2 size={13} />
-                删除标点
-              </button>
-            )}
-            <button
-              className="icon-btn"
-              onClick={() => {
-                onSetBullseye(inspected.lat, inspected.lon);
-                setInspected(null);
-              }}
-            >
-              <Target size={13} />
-              设为 Bullseye
-            </button>
-          </div>
-        </div>
+                <Target className="size-3.5" />
+                设为 Bullseye
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       )}
     </div>
   );

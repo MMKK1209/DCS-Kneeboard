@@ -4,17 +4,29 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { ChecklistDocument, LibraryCatalog, LibraryItem } from '@dcs-efb/shared';
 import {
   BookOpen,
-  CheckSquare,
   ChevronLeft,
   ChevronRight,
   FileImage,
   RefreshCw,
   RotateCcw,
-  Square,
   ZoomIn,
   ZoomOut
 } from 'lucide-react';
-import { BUILTIN_F16_CHECKLIST } from '../data/demoFlight';
+import { cn } from '@/lib/utils';
+import { BUILTIN_F16_CHECKLIST } from '@/data/demoFlight';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Progress } from '@/components/ui/progress';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -128,9 +140,9 @@ export function DocsAndChecklists({
     };
   }, [selectedManual]);
 
-  // Render active PDF page onto canvas
+  // Render active PDF page onto canvas (also triggers when switching into manuals sub-tab)
   useEffect(() => {
-    if (!pdfDoc || !pdfCanvasRef.current || pdfPage < 1) return;
+    if (subTab !== 'manuals' || !pdfDoc || !pdfCanvasRef.current || pdfPage < 1) return;
     let cancelled = false;
 
     if (selectedManual) {
@@ -163,7 +175,7 @@ export function DocsAndChecklists({
       cancelled = true;
       renderTask?.cancel();
     };
-  }, [pdfDoc, pdfPage, pdfZoom, selectedManual]);
+  }, [subTab, pdfDoc, pdfPage, pdfZoom, selectedManual]);
 
   const toggleCheck = (itemId: string) => {
     setCheckedMap((prev) => {
@@ -191,121 +203,143 @@ export function DocsAndChecklists({
     });
   };
 
-  return (
-    <div className="docs-shell">
-      {/* Sub-navigation & Refresh */}
-      <div className="docs-subbar">
-        <div className="segmented">
-          <button
-            className={`seg-btn ${subTab === 'checklists' ? 'active' : ''}`}
-            onClick={() => setSubTab('checklists')}
-          >
-            检查单
-          </button>
-          <button
-            className={`seg-btn ${subTab === 'charts' ? 'active' : ''}`}
-            onClick={() => setSubTab('charts')}
-          >
-            航图 ({library.charts.length})
-          </button>
-          <button
-            className={`seg-btn ${subTab === 'manuals' ? 'active' : ''}`}
-            onClick={() => setSubTab('manuals')}
-          >
-            战机手册 ({library.manuals.length})
-          </button>
-        </div>
+  const checklistOptions =
+    library.checklists.length > 0
+      ? library.checklists
+      : [{ id: BUILTIN_F16_CHECKLIST.id, title: BUILTIN_F16_CHECKLIST.title }];
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <button className="icon-btn" onClick={() => void onRefreshLibrary()} title="重新扫描本地资料库">
-            <RefreshCw size={13} />
-          </button>
-        </div>
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* Sub-navigation & Refresh */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-card px-3 py-2">
+        <Tabs value={subTab} onValueChange={(v) => setSubTab(v as DocsSubTab)}>
+          <TabsList>
+            <TabsTrigger value="checklists">检查单</TabsTrigger>
+            <TabsTrigger value="charts">航图 ({library.charts.length})</TabsTrigger>
+            <TabsTrigger value="manuals">战机手册 ({library.manuals.length})</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        <Button
+          variant="outline"
+          size="icon-sm"
+          onClick={() => void onRefreshLibrary()}
+          title="重新扫描本地资料库"
+          aria-label="重新扫描本地资料库"
+        >
+          <RefreshCw className="size-3.5" />
+        </Button>
       </div>
 
       {/* CHECKLISTS SUB-TAB */}
       {subTab === 'checklists' && (
-        <div className="panel-scroll">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <select
-              className="theater-select"
-              style={{ height: 30, fontSize: 12 }}
-              value={activeChecklistId}
-              onChange={(e) => setActiveChecklistId(e.target.value)}
-            >
-              {(library.checklists.length > 0
-                ? library.checklists
-                : [{ id: BUILTIN_F16_CHECKLIST.id, title: BUILTIN_F16_CHECKLIST.title }]
-              ).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
-              ))}
-            </select>
-            <button className="icon-btn" onClick={() => resetChecklist()}>
-              <RotateCcw size={13} />
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <Select value={activeChecklistId} onValueChange={setActiveChecklistId}>
+              <SelectTrigger className="max-w-[300px] flex-1">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {checklistOptions.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button variant="outline" size="sm" onClick={() => resetChecklist()}>
+              <RotateCcw className="size-3.5" />
               全部重置
-            </button>
+            </Button>
           </div>
 
           {checklistDoc.sections.map((section) => {
             const doneCount = section.items.filter(
               (item) => checkedMap[`${checklistDoc.id}:${item.id}`]
             ).length;
+            const pct = section.items.length > 0 ? (doneCount / section.items.length) * 100 : 0;
+            const allDone = doneCount === section.items.length && section.items.length > 0;
             return (
-              <div key={section.id} className="surface-card">
-                <div className="section-heading">
-                  <span>{section.title}</span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span
-                      className="mono"
-                      style={{
-                        fontSize: 11,
-                        color: doneCount === section.items.length ? '#4ade80' : '#93a4b8'
-                      }}
-                    >
-                      {doneCount}/{section.items.length}
-                    </span>
-                    <button
-                      className="icon-btn"
-                      style={{ height: 22, padding: '0 6px', fontSize: 11 }}
-                      onClick={() => resetChecklist(section.items.map((i) => i.id))}
-                    >
-                      重置
-                    </button>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {section.items.map((item) => {
-                    const checked = Boolean(checkedMap[`${checklistDoc.id}:${item.id}`]);
-                    return (
-                      <div
-                        key={item.id}
-                        className={`checklist-item ${checked ? 'checked' : ''}`}
-                        onClick={() => toggleCheck(item.id)}
+              <Card key={section.id}>
+                <CardHeader>
+                  <CardTitle>{section.title}</CardTitle>
+                  <CardAction>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={allDone ? 'success' : 'secondary'} className="mono">
+                        {doneCount}/{section.items.length}
+                      </Badge>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => resetChecklist(section.items.map((i) => i.id))}
                       >
-                        <div style={{ marginTop: 1, color: checked ? '#22c55e' : '#64768a' }}>
-                          {checked ? <CheckSquare size={16} /> : <Square size={16} />}
-                        </div>
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                            <span className="cl-label" style={{ fontSize: 12, fontWeight: 600 }}>
-                              {item.label}
-                            </span>
-                            <span className="mono" style={{ fontSize: 12, color: '#38bdf8', fontWeight: 600 }}>
-                              {item.value}
-                            </span>
-                          </div>
-                          {item.note && (
-                            <div style={{ fontSize: 11, color: '#8fa1b5', marginTop: 3 }}>{item.note}</div>
+                        重置
+                      </Button>
+                    </div>
+                  </CardAction>
+                </CardHeader>
+
+                <CardContent className="flex flex-col gap-2">
+                  <Progress
+                    value={pct}
+                    className="h-1.5"
+                    indicatorClassName={allDone ? 'bg-emerald-500' : 'bg-sky-400'}
+                  />
+                  <div className="mt-1 flex flex-col gap-1.5">
+                    {section.items.map((item) => {
+                      const checked = Boolean(checkedMap[`${checklistDoc.id}:${item.id}`]);
+                      return (
+                        <div
+                          key={item.id}
+                          role="button"
+                          tabIndex={0}
+                          onClick={() => toggleCheck(item.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              toggleCheck(item.id);
+                            }
+                          }}
+                          className={cn(
+                            'flex cursor-pointer items-start gap-2.5 rounded-lg border px-2.5 py-2 transition-colors',
+                            checked
+                              ? 'border-emerald-500/30 bg-emerald-500/8'
+                              : 'border-border bg-background/60 hover:bg-accent/35'
                           )}
+                        >
+                          <Checkbox
+                            checked={checked}
+                            onCheckedChange={() => toggleCheck(item.id)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="mt-0.5"
+                            aria-label={item.label}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span
+                                className={cn(
+                                  'text-xs font-medium',
+                                  checked && 'text-muted-foreground line-through'
+                                )}
+                              >
+                                {item.label}
+                              </span>
+                              <span className="mono text-xs font-semibold text-sky-400">
+                                {item.value}
+                              </span>
+                            </div>
+                            {item.note && (
+                              <div className="mt-1 text-[11px] text-muted-foreground">
+                                {item.note}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+                      );
+                    })}
+                  </div>
+                </CardContent>
+              </Card>
             );
           })}
         </div>
@@ -313,77 +347,98 @@ export function DocsAndChecklists({
 
       {/* CHARTS SUB-TAB */}
       {subTab === 'charts' && (
-        <div className="docs-body">
-          <div className="docs-sidebar">
-            <div style={{ fontSize: 11, color: '#64768a', padding: '2px 4px 6px' }}>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden @[560px]/main:flex-row">
+          <aside className="flex max-h-[140px] w-full shrink-0 flex-col gap-1 overflow-y-auto border-b bg-card/50 p-2 @[560px]/main:max-h-none @[560px]/main:w-[216px] @[560px]/main:border-r @[560px]/main:border-b-0">
+            <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
               本地航图 / DCS 膝板图片
               {library.kneeboardSyncEnabled && (
-                <div style={{ color: '#4ade80', marginTop: 2 }}>已同步 DCS Kneeboard</div>
+                <div className="mt-0.5 text-emerald-400">已同步 DCS Kneeboard</div>
               )}
             </div>
             {library.charts.length === 0 ? (
-              <div style={{ fontSize: 11, color: '#93a4b8', padding: 6, lineHeight: 1.55 }}>
-                暂无导入的航图图片。将 Minsky 机场图等 PNG/JPG 放入 <span className="mono">data/library/charts/</span>{' '}
-                或你的 <span className="mono">Saved Games\DCS\Kneeboard\F-16C_50\</span> 后点击右上角刷新。
+              <div className="px-2 py-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                暂无导入的航图图片。将 Minsky 机场图等 PNG/JPG 放入{' '}
+                <span className="mono text-foreground">data/library/charts/</span> 或你的{' '}
+                <span className="mono text-foreground">Saved Games\DCS\Kneeboard\F-16C_50\</span>{' '}
+                后点击右上角刷新。
               </div>
             ) : (
-              library.charts.map((item) => (
-                <button
-                  key={item.id}
-                  className={`doc-item-btn ${selectedChart?.id === item.id ? 'active' : ''}`}
-                  onClick={() => {
-                    setSelectedChart(item);
-                    setChartZoom(1);
-                  }}
-                >
-                  <span style={{ fontWeight: 600, wordBreak: 'break-all' }}>{item.name}</span>
-                  <span style={{ fontSize: 10, color: '#64768a' }}>
-                    {item.source === 'dcs-kneeboard' ? 'DCS 原生膝板' : '本地航图库'} ·{' '}
-                    {Math.max(1, Math.round(item.sizeBytes / 1024))} KB
-                  </span>
-                </button>
-              ))
+              library.charts.map((item) => {
+                const active = selectedChart?.id === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedChart(item);
+                      setChartZoom(1);
+                    }}
+                    className={cn(
+                      'flex w-full cursor-pointer flex-col gap-0.5 rounded-md border px-2.5 py-2 text-left text-xs transition-colors',
+                      active
+                        ? 'border-border bg-accent text-foreground shadow-xs'
+                        : 'border-transparent text-muted-foreground hover:bg-accent/40 hover:text-foreground'
+                    )}
+                  >
+                    <span className="font-medium break-all">{item.name}</span>
+                    <span className="text-[10px] text-muted-foreground">
+                      {item.source === 'dcs-kneeboard' ? 'DCS 原生膝板' : '本地航图库'} ·{' '}
+                      {Math.max(1, Math.round(item.sizeBytes / 1024))} KB
+                    </span>
+                  </button>
+                );
+              })
             )}
-          </div>
+          </aside>
 
-          <div className="docs-viewer">
-            <div className="viewer-toolbar">
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-                <FileImage size={14} color="#38bdf8" />
-                {selectedChart ? selectedChart.name : '航图预览区'}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-card/80 px-3 py-1.5 text-xs">
+              <span className="inline-flex min-w-0 items-center gap-1.5 truncate font-medium">
+                <FileImage className="size-3.5 shrink-0 text-sky-400" />
+                <span className="truncate">{selectedChart ? selectedChart.name : '航图预览区'}</span>
               </span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                <button className="icon-btn" onClick={() => setChartZoom((z) => Math.max(0.4, +(z - 0.2).toFixed(2)))}>
-                  <ZoomOut size={13} />
-                </button>
-                <span className="mono" style={{ minWidth: 42, textAlign: 'center', fontSize: 11 }}>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  variant="outline"
+                  size="icon-xs"
+                  onClick={() => setChartZoom((z) => Math.max(0.4, +(z - 0.2).toFixed(2)))}
+                  aria-label="缩小航图"
+                >
+                  <ZoomOut className="size-3.5" />
+                </Button>
+                <span className="mono min-w-[42px] text-center text-[11px] text-muted-foreground">
                   {Math.round(chartZoom * 100)}%
                 </span>
-                <button className="icon-btn" onClick={() => setChartZoom((z) => Math.min(3.5, +(z + 0.2).toFixed(2)))}>
-                  <ZoomIn size={13} />
-                </button>
+                <Button
+                  variant="outline"
+                  size="icon-xs"
+                  onClick={() => setChartZoom((z) => Math.min(3.5, +(z + 0.2).toFixed(2)))}
+                  aria-label="放大航图"
+                >
+                  <ZoomIn className="size-3.5" />
+                </Button>
               </div>
             </div>
-            <div className="viewer-stage">
+
+            <div className="viewer-stage flex min-h-0 flex-1 items-start justify-center overflow-auto p-3">
               {selectedChart ? (
                 <img
                   src={`/api/library/file?id=${encodeURIComponent(selectedChart.id)}`}
                   alt={selectedChart.name}
-                  style={{
-                    width: `${chartZoom * 100}%`,
-                    maxWidth: 'none',
-                    borderRadius: 6,
-                    display: 'block'
-                  }}
+                  style={{ width: `${chartZoom * 100}%` }}
+                  className="block max-w-none rounded-md border shadow-sm"
                 />
               ) : (
-                <div style={{ maxWidth: 400, textAlign: 'center', color: '#8fa1b5', paddingTop: 32, lineHeight: 1.7 }}>
-                  <FileImage size={32} color="#36475c" style={{ marginBottom: 8 }} />
-                  <div style={{ fontWeight: 600, color: '#edf2f7', marginBottom: 4 }}>支持 100% 离线高清航图查看</div>
-                  <div style={{ fontSize: 12 }}>
-                    推荐从 DCS User Files 下载 <strong>Minsky</strong> 的高加索与西奈机场频率图，放入{' '}
-                    <span className="mono">data/library/charts/</span>，升空断网后依然可高清缩放查阅。
+                <div className="max-w-sm pt-10 text-center text-muted-foreground">
+                  <FileImage className="mx-auto mb-2 size-8 opacity-40" />
+                  <div className="mb-1 text-sm font-semibold text-foreground">
+                    支持 100% 离线高清航图查看
                   </div>
+                  <p className="text-xs leading-relaxed">
+                    推荐从 DCS User Files 下载 <strong className="text-foreground">Minsky</strong>{' '}
+                    的高加索与西奈机场频率图，放入 <span className="mono text-foreground">data/library/charts/</span>
+                    ，升空断网后依然可高清缩放查阅。
+                  </p>
                 </div>
               )}
             </div>
@@ -393,81 +448,111 @@ export function DocsAndChecklists({
 
       {/* MANUALS (PDF) SUB-TAB */}
       {subTab === 'manuals' && (
-        <div className="docs-body">
-          <div className="docs-sidebar">
-            <div style={{ fontSize: 11, color: '#64768a', padding: '2px 4px 6px' }}>战机 PDF 手册</div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden @[560px]/main:flex-row">
+          <aside className="flex max-h-[140px] w-full shrink-0 flex-col gap-1 overflow-y-auto border-b bg-card/50 p-2 @[560px]/main:max-h-none @[560px]/main:w-[216px] @[560px]/main:border-r @[560px]/main:border-b-0">
+            <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
+              战机 PDF 手册
+            </div>
             {library.manuals.length === 0 ? (
-              <div style={{ fontSize: 11, color: '#93a4b8', padding: 6, lineHeight: 1.55 }}>
-                将 <strong>Chuck&apos;s Guide F-16C</strong> 或 DCS 官方 F-16C 手册 PDF 放入{' '}
-                <span className="mono">data/library/manuals/</span>（也可运行本机导入脚本自动同步官方手册）。
+              <div className="px-2 py-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                将 <strong className="text-foreground">Chuck&apos;s Guide F-16C</strong> 或 DCS 官方
+                F-16C 手册 PDF 放入 <span className="mono text-foreground">data/library/manuals/</span>
+                （也可运行本机导入脚本自动同步官方手册）。
               </div>
             ) : (
-              library.manuals.map((item) => (
-                <button
-                  key={item.id}
-                  className={`doc-item-btn ${selectedManual?.id === item.id ? 'active' : ''}`}
-                  onClick={() => setSelectedManual(item)}
-                >
-                  <span style={{ fontWeight: 600, wordBreak: 'break-all' }}>{item.name}</span>
-                  <span style={{ fontSize: 10, color: '#64768a' }}>
-                    {(item.sizeBytes / (1024 * 1024)).toFixed(1)} MB
-                  </span>
-                </button>
-              ))
+              library.manuals.map((item) => {
+                const active = selectedManual?.id === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSelectedManual(item)}
+                    className={cn(
+                      'flex w-full cursor-pointer flex-col gap-0.5 rounded-md border px-2.5 py-2 text-left text-xs transition-colors',
+                      active
+                        ? 'border-border bg-accent text-foreground shadow-xs'
+                        : 'border-transparent text-muted-foreground hover:bg-accent/40 hover:text-foreground'
+                    )}
+                  >
+                    <span className="font-medium break-all">{item.name}</span>
+                    <span className="mono text-[10px] text-muted-foreground">
+                      {(item.sizeBytes / (1024 * 1024)).toFixed(1)} MB
+                    </span>
+                  </button>
+                );
+              })
             )}
-          </div>
+          </aside>
 
-          <div className="docs-viewer">
-            <div className="viewer-toolbar">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <BookOpen size={14} color="#38bdf8" />
-                <button
-                  className="icon-btn"
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+            <div className="viewer-toolbar flex shrink-0 items-center justify-between gap-2 border-b bg-card/80 px-3 py-1.5 text-xs">
+              <div className="flex items-center gap-1.5">
+                <BookOpen className="size-3.5 text-sky-400" />
+                <Button
+                  variant="outline"
+                  size="icon-xs"
                   disabled={!pdfDoc || pdfPage <= 1}
                   onClick={() => setPdfPage((p) => Math.max(1, p - 1))}
+                  aria-label="上一页"
                 >
-                  <ChevronLeft size={14} />
-                </button>
-                <span className="mono" style={{ fontSize: 11 }}>
+                  <ChevronLeft className="size-3.5" />
+                </Button>
+                <span className="mono min-w-[54px] text-center text-[11px]">
                   {pdfTotalPages > 0 ? `${pdfPage} / ${pdfTotalPages}` : '— / —'}
                 </span>
-                <button
-                  className="icon-btn"
+                <Button
+                  variant="outline"
+                  size="icon-xs"
                   disabled={!pdfDoc || pdfPage >= pdfTotalPages}
                   onClick={() => setPdfPage((p) => Math.min(pdfTotalPages, p + 1))}
+                  aria-label="下一页"
                 >
-                  <ChevronRight size={14} />
-                </button>
+                  <ChevronRight className="size-3.5" />
+                </Button>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                <button className="icon-btn" onClick={() => setPdfZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))}>
-                  <ZoomOut size={13} />
-                </button>
-                <span className="mono" style={{ minWidth: 42, textAlign: 'center', fontSize: 11 }}>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="outline"
+                  size="icon-xs"
+                  onClick={() => setPdfZoom((z) => Math.max(0.5, +(z - 0.15).toFixed(2)))}
+                  aria-label="缩小 PDF"
+                >
+                  <ZoomOut className="size-3.5" />
+                </Button>
+                <span className="mono min-w-[42px] text-center text-[11px] text-muted-foreground">
                   {Math.round(pdfZoom * 100)}%
                 </span>
-                <button className="icon-btn" onClick={() => setPdfZoom((z) => Math.min(2.8, +(z + 0.15).toFixed(2)))}>
-                  <ZoomIn size={13} />
-                </button>
+                <Button
+                  variant="outline"
+                  size="icon-xs"
+                  onClick={() => setPdfZoom((z) => Math.min(2.8, +(z + 0.15).toFixed(2)))}
+                  aria-label="放大 PDF"
+                >
+                  <ZoomIn className="size-3.5" />
+                </Button>
               </div>
             </div>
 
-            <div className="viewer-stage">
-              {pdfLoading && <div style={{ color: '#93a4b8', paddingTop: 32 }}>正在离线渲染 PDF 页面…</div>}
-              {pdfError && <div style={{ color: '#f87171', paddingTop: 32 }}>{pdfError}</div>}
+            <div className="viewer-stage flex min-h-0 flex-1 items-start justify-center overflow-auto p-3">
+              {pdfLoading && (
+                <div className="pt-10 text-xs text-muted-foreground">正在离线渲染 PDF 页面…</div>
+              )}
+              {pdfError && <div className="pt-10 text-xs text-red-400">{pdfError}</div>}
               {!selectedManual && !pdfLoading && (
-                <div style={{ maxWidth: 400, textAlign: 'center', color: '#8fa1b5', paddingTop: 32, lineHeight: 1.7 }}>
-                  <BookOpen size={32} color="#36475c" style={{ marginBottom: 8 }} />
-                  <div style={{ fontWeight: 600, color: '#edf2f7', marginBottom: 4 }}>内置零外链离线 PDF 阅读器</div>
-                  <div style={{ fontSize: 12 }}>
-                    支持 Chuck&apos;s Guide、ED 官方 F-16C 指南等大型 PDF 分页快速渲染，并自动记住上次阅读页码。
+                <div className="max-w-sm pt-10 text-center text-muted-foreground">
+                  <BookOpen className="mx-auto mb-2 size-8 opacity-40" />
+                  <div className="mb-1 text-sm font-semibold text-foreground">
+                    内置零外链离线 PDF 阅读器
                   </div>
+                  <p className="text-xs leading-relaxed">
+                    支持 Chuck&apos;s Guide、ED 官方 F-16C 指南等大型 PDF 分页快速渲染，并自动记住上次阅读页码。
+                  </p>
                 </div>
               )}
               {selectedManual && !pdfError && (
                 <canvas
                   ref={pdfCanvasRef}
-                  style={{ borderRadius: 6, display: pdfLoading ? 'none' : 'block' }}
+                  className={cn('rounded-md border shadow-sm', pdfLoading ? 'hidden' : 'block')}
                 />
               )}
             </div>

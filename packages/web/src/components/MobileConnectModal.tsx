@@ -1,8 +1,24 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import type { NetworkInfo } from '@dcs-efb/shared';
-import { Check, Copy, Smartphone, X } from 'lucide-react';
-import { copyTextWithFallback, selectTextElement } from '../utils/clipboard';
+import { Check, Copy, Smartphone } from 'lucide-react';
+import { copyTextWithFallback, selectTextElement } from '@/utils/clipboard';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select';
 
 interface MobileConnectModalProps {
   open: boolean;
@@ -11,12 +27,21 @@ interface MobileConnectModalProps {
   onClose: () => void;
 }
 
-export function MobileConnectModal({ open, networkInfo, backendOnline, onClose }: MobileConnectModalProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+export function MobileConnectModal({
+  open,
+  networkInfo,
+  backendOnline,
+  onClose
+}: MobileConnectModalProps) {
+  const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
   const urlInputRef = useRef<HTMLInputElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const [selectedUrl, setSelectedUrl] = useState(networkInfo.primaryUrl);
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
+
+  const canvasRefCallback = useCallback((node: HTMLCanvasElement | null) => {
+    setCanvasEl(node);
+  }, []);
 
   useEffect(() => {
     setSelectedUrl(networkInfo.primaryUrl);
@@ -39,15 +64,13 @@ export function MobileConnectModal({ open, networkInfo, backendOnline, onClose }
   }, []);
 
   useEffect(() => {
-    if (!open || !canvasRef.current || !selectedUrl) return;
-    QRCode.toCanvas(canvasRef.current, selectedUrl, {
-      width: 210,
+    if (!open || !canvasEl || !selectedUrl) return;
+    QRCode.toCanvas(canvasEl, selectedUrl, {
+      width: 204,
       margin: 2,
-      color: { dark: '#0f141b', light: '#edf2f7' }
+      color: { dark: '#09090b', light: '#fafafa' }
     }).catch(() => {});
-  }, [open, selectedUrl]);
-
-  if (!open) return null;
+  }, [open, canvasEl, selectedUrl]);
 
   const copyUrl = async () => {
     if (copyTimerRef.current !== null) {
@@ -67,78 +90,68 @@ export function MobileConnectModal({ open, networkInfo, backendOnline, onClose }
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 14 }}>
-            <Smartphone size={16} color="#38bdf8" />
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Smartphone className="size-4 text-sky-400" />
             连接手机 / 平板副屏
-          </span>
-          <button className="icon-btn" onClick={onClose}>
-            <X size={14} />
-          </button>
-        </div>
+          </DialogTitle>
+          <DialogDescription>
+            {backendOnline
+              ? '确保手机与电脑处于同一局域网 Wi-Fi，扫码即可自动全屏运行无线电子膝板；若无法打开请检查 Windows 防火墙是否放行 8420 端口。'
+              : '当前后端服务未启动，扫码地址为占位演示地址。待后端服务监听 0.0.0.0:8420 后，这里会自动显示你的真实局域网 IP。'}
+          </DialogDescription>
+        </DialogHeader>
 
-        <div style={{ display: 'flex', justifyContent: 'center', padding: '6px 0' }}>
-          <canvas ref={canvasRef} style={{ borderRadius: 10 }} />
+        <div className="flex justify-center py-1">
+          <div className="rounded-xl border bg-zinc-50 p-2 shadow-xs">
+            <canvas ref={canvasRefCallback} className="block rounded-md" />
+          </div>
         </div>
 
         {networkInfo.urls.length > 1 && (
-          <select
-            className="theater-select"
-            style={{ width: '100%', height: 32 }}
-            value={selectedUrl}
-            onChange={(e) => setSelectedUrl(e.target.value)}
-          >
-            {networkInfo.urls.map((u) => (
-              <option key={u} value={u}>
-                {u}
-              </option>
-            ))}
-          </select>
+          <Select value={selectedUrl} onValueChange={setSelectedUrl}>
+            <SelectTrigger className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {networkInfo.urls.map((u) => (
+                <SelectItem key={u} value={u}>
+                  <span className="mono">{u}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )}
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              padding: '6px 10px',
-              borderRadius: 8,
-              background: '#0f141b',
-              border: copyState === 'manual' ? '1px solid #f59e0b' : '1px solid #263241'
-            }}
-          >
-            <input
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <Input
               ref={urlInputRef}
               type="text"
               readOnly
               aria-label="无线副屏完整访问地址"
-              className="copy-input mono"
+              className={copyState === 'manual' ? 'mono border-amber-500/60 text-sky-300' : 'mono text-sky-300'}
               value={selectedUrl}
               onFocus={(e) => selectTextElement(e.currentTarget, selectedUrl.length)}
               onClick={(e) => selectTextElement(e.currentTarget, selectedUrl.length)}
             />
-            <button className="icon-btn" style={{ flexShrink: 0 }} onClick={copyUrl}>
-              {copyState === 'copied' ? <Check size={12} /> : <Copy size={12} />}
+            <Button variant="secondary" size="default" onClick={copyUrl} className="shrink-0">
+              {copyState === 'copied' ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
               {copyState === 'copied' ? '已复制' : '复制'}
-            </button>
+            </Button>
           </div>
           {copyState === 'manual' && (
-            <div className="copy-hint" role="status">
+            <div
+              role="status"
+              className="rounded-md border border-amber-500/35 bg-amber-500/12 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-300 select-text"
+            >
               当前浏览器限制自动复制，已选中完整地址，请长按或按 Ctrl+C 手动复制。
             </div>
           )}
         </div>
-
-        <div style={{ fontSize: 11, color: '#93a4b8', lineHeight: 1.5 }}>
-          {backendOnline
-            ? '确保手机与电脑处于同一局域网 Wi-Fi，扫码即可自动全屏运行无线电子膝板；若无法打开请检查 Windows 防火墙是否放行 8420 端口。'
-            : '当前后端服务未启动，扫码地址为占位演示地址。待后端服务监听 0.0.0.0:8420 后，这里会自动显示你的真实局域网 IP。'}
-        </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
