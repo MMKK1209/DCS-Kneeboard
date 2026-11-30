@@ -59,8 +59,8 @@ const DEFAULT_CONFIG: DesktopConfig = {
     toggleHotkey: 'Alt+K',
     clickThroughHotkey: 'Alt+L',
     ghostOpacity: 0.55,
-    defaultWidth: 460,
-    defaultHeight: 680
+    defaultWidth: 488,
+    defaultHeight: 712
   }
 };
 
@@ -87,9 +87,9 @@ function loadConfig(): DesktopConfig {
 }
 
 const SIZE_PRESETS: Record<'compact' | 'standard' | 'wide', [number, number]> = {
-  compact: [390, 560],
-  standard: [460, 680],
-  wide: [780, 620]
+  compact: [404, 588],
+  standard: [488, 712],
+  wide: [828, 648]
 };
 
 let mainWindow: BrowserWindow | null = null;
@@ -315,6 +315,14 @@ async function resolveTargetUrl(): Promise<{ mode: 'online' | 'offline'; url: st
   return { mode: 'offline', url: APP_ENTRY_URL };
 }
 
+function resetWindowPosition() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const display = screen.getPrimaryDisplay();
+  const { width: workW, height: workH } = display.workAreaSize;
+  const [winW, winH] = mainWindow.getSize();
+  mainWindow.setPosition(Math.max(16, workW - winW - 20), Math.max(16, workH - winH - 20));
+}
+
 function createTray() {
   // Simple 16x16 aviation slate icon embedded via data URL (zero external files)
   const svgIcon =
@@ -332,9 +340,10 @@ function createTray() {
       click: () => applyClickThrough(!clickThroughEnabled)
     },
     { type: 'separator' },
-    { label: '紧凑尺寸 (390×560)', click: () => mainWindow?.setSize(...SIZE_PRESETS.compact) },
-    { label: '标准平板 (460×680)', click: () => mainWindow?.setSize(...SIZE_PRESETS.standard) },
-    { label: '宽屏分栏 (780×620)', click: () => mainWindow?.setSize(...SIZE_PRESETS.wide) },
+    { label: '紧凑尺寸 (404×588)', click: () => mainWindow?.setSize(...SIZE_PRESETS.compact) },
+    { label: '标准平板 (488×712)', click: () => mainWindow?.setSize(...SIZE_PRESETS.standard) },
+    { label: '宽屏横置 (828×648)', click: () => mainWindow?.setSize(...SIZE_PRESETS.wide) },
+    { label: '归位到右下角', click: resetWindowPosition },
     { type: 'separator' },
     { label: '退出 Viper EFB', click: () => app.quit() }
   ]);
