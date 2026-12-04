@@ -7,13 +7,11 @@ import {
   HardDrive,
   Lock,
   Map as MapIcon,
-  PlaneTakeoff,
   Smartphone,
   Unlock,
   X
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Select,
@@ -39,8 +37,6 @@ interface TabletShellProps {
   connection: DcsConnectionState;
   offlineLock: OfflineLockState;
   backendOnline: boolean;
-  demoAirborne: boolean;
-  onToggleDemoAirborne: () => void;
   theaters: TheaterInfo[];
   activeTheaterId: string;
   onSelectTheater: (id: string) => void;
@@ -51,11 +47,11 @@ interface TabletShellProps {
 
 const STORAGE_FORM_KEY = 'dcs-efb-form-factor-v1';
 
-const NAV_ITEMS: Array<{ id: MainTab; label: string; icon: typeof MapIcon }> = [
-  { id: 'map', label: '航图 MAP', icon: MapIcon },
-  { id: 'sms', label: '挂载 SMS', icon: Crosshair },
-  { id: 'docs', label: '资料检查单', icon: BookOpen },
-  { id: 'cache', label: '离线地图包', icon: HardDrive }
+export const NAV_ITEMS: Array<{ id: MainTab; label: string; code: string; icon: typeof MapIcon }> = [
+  { id: 'map', label: '地图', code: 'MAP', icon: MapIcon },
+  { id: 'sms', label: '挂载', code: 'SMS', icon: Crosshair },
+  { id: 'docs', label: '资料', code: 'DOC', icon: BookOpen },
+  { id: 'cache', label: '离线包', code: 'PKG', icon: HardDrive }
 ];
 
 function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
@@ -74,8 +70,6 @@ export function TabletShell({
   connection,
   offlineLock,
   backendOnline,
-  demoAirborne,
-  onToggleDemoAirborne,
   theaters,
   activeTheaterId,
   onSelectTheater,
@@ -171,23 +165,29 @@ export function TabletShell({
         ? '铺满'
         : '横屏';
 
-  const connectionBadge = () => {
+  const connectionStatus = () => {
     if (!backendOnline) {
-      return { variant: 'info' as const, dot: 'bg-sky-400', label: '前端演示' };
+      return { tone: 'text-sel', dot: 'bg-sel', label: '演示模式' };
     }
     switch (connection.status) {
       case 'CONNECTED':
-        return { variant: 'success' as const, dot: 'bg-emerald-400', label: 'DCS 在线' };
+        return { tone: 'text-ok', dot: 'bg-ok', label: 'DCS 已连接' };
       case 'SIM_MODE':
-        return { variant: 'info' as const, dot: 'bg-sky-400', label: '模拟飞行' };
+        return { tone: 'text-sel', dot: 'bg-sel', label: '模拟飞行' };
       case 'MP_RESTRICTED':
-        return { variant: 'danger' as const, dot: 'bg-red-400', label: '导出受限' };
+        return { tone: 'text-warn', dot: 'bg-warn', label: '服务器禁止导出' };
       default:
-        return { variant: 'warning' as const, dot: 'bg-amber-400', label: '等待任务' };
+        return { tone: 'text-caution', dot: 'bg-caution animate-pulse', label: '等待进入任务' };
     }
   };
 
-  const badge = connectionBadge();
+  const status = connectionStatus();
+  const lockLabel =
+    offlineLock.reason === 'AIRBORNE_AUTO_LOCK'
+      ? '空中离线'
+      : offlineLock.reason === 'MANUAL_LOCK'
+        ? '离线'
+        : '在线';
 
   return (
     <div
@@ -234,74 +234,71 @@ export function TabletShell({
             <div className="tablet-screen @container/shell">
               {isRugged && <div className="screen-glass-glare" aria-hidden="true" />}
 
-              {/* Official shadcn/ui Top Status Bar */}
+              {/* Status bar: who we're talking to, network lock, theater, time */}
               <header
                 className={cn(
-                  'z-30 flex h-9.5 shrink-0 items-center justify-between gap-1.5 border-b bg-card/95 px-2 backdrop-blur-sm @[460px]/shell:h-10 @[460px]/shell:px-2.5',
+                  'z-30 flex h-10 shrink-0 items-center justify-between gap-2 border-b bg-card px-2.5 @[460px]/shell:h-11 @[460px]/shell:px-3',
                   isDesktopElectron && 'electron-drag'
                 )}
               >
-                <div className="flex min-w-0 items-center gap-1 @[460px]/shell:gap-1.5">
-                  <Badge
-                    variant="secondary"
-                    className="mono hidden border-border font-semibold @[510px]/shell:inline-flex"
-                  >
-                    {connection.aircraftType || 'F-16C_50'}
-                  </Badge>
+                <div className="flex min-w-0 items-center gap-2.5 @[460px]/shell:gap-3.5">
+                  <div className="flex min-w-0 items-center gap-2" title={status.label}>
+                    <span className={cn('size-2 shrink-0 rounded-full', status.dot)} aria-hidden="true" />
+                    <span className="flex min-w-0 flex-col leading-none">
+                      <span className={cn('truncate text-xs font-bold', status.tone)}>{status.label}</span>
+                      <span className="mono mt-0.5 hidden truncate text-2xs text-muted-foreground @[520px]/shell:block">
+                        {connection.aircraftType || 'F-16C_50'}
+                      </span>
+                    </span>
+                  </div>
 
-                  <Badge variant={badge.variant} className="gap-1.5 px-1.5 text-[10.5px] @[430px]/shell:px-2 @[430px]/shell:text-[11px]">
-                    <span className={cn('size-1.5 rounded-full', badge.dot)} aria-hidden="true" />
-                    {badge.label}
-                  </Badge>
-
-                  <Button
-                    variant="outline"
-                    size="xs"
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={offlineLock.locked}
                     onClick={onToggleManualLock}
                     disabled={offlineLock.isAirborne}
                     className={cn(
-                      'h-6 rounded-md px-1.5 text-[10.5px] font-medium @[430px]/shell:px-2 @[430px]/shell:text-[11px]',
+                      'group flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[5px] border pr-1 pl-2 text-xs font-bold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed',
                       offlineLock.locked
-                        ? 'border-amber-500/35 bg-amber-500/12 text-amber-400 hover:bg-amber-500/20 hover:text-amber-300'
-                        : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 hover:text-emerald-300'
+                        ? 'border-caution/45 bg-caution/10 text-caution'
+                        : 'border-input bg-raised/60 text-foreground hover:bg-accent'
                     )}
                     title={
                       offlineLock.isAirborne
-                        ? '已升空：空中离线锁自动生效，着陆后解除'
-                        : '点击手动切换地面在线 / 纯离线模式'
+                        ? '已离地，自动保持离线，着陆后解除'
+                        : offlineLock.locked
+                          ? '点击恢复联网加载地图'
+                          : '点击锁定为仅用本地地图'
                     }
+                    aria-label="离线锁"
                   >
-                    {offlineLock.locked ? <Lock className="size-3" /> : <Unlock className="size-3" />}
-                    {offlineLock.reason === 'AIRBORNE_AUTO_LOCK'
-                      ? '空中离线锁'
-                      : offlineLock.reason === 'MANUAL_LOCK'
-                        ? '离线锁定'
-                        : '地面在线'}
-                  </Button>
-
-                  {!backendOnline && (
-                    <Button
-                      variant={demoAirborne ? 'secondary' : 'outline'}
-                      size="xs"
-                      onClick={onToggleDemoAirborne}
+                    {offlineLock.locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5 text-ok" />}
+                    <span>{lockLabel}</span>
+                    <span
+                      aria-hidden="true"
                       className={cn(
-                        demoAirborne && 'border-sky-500/40 bg-sky-500/15 text-sky-300'
+                        'relative ml-0.5 h-3.5 w-6 rounded-[3px] transition-colors',
+                        offlineLock.locked ? 'bg-caution/30' : 'bg-input'
                       )}
-                      title="在前端独立演示模式下切换地面/离地升空状态，预览自动离线锁"
                     >
-                      <PlaneTakeoff className="size-3" />
-                      {demoAirborne ? '模拟降落' : '模拟起飞'}
-                    </Button>
-                  )}
+                      <span
+                        className={cn(
+                          'absolute top-0.5 size-2.5 rounded-[2px] transition-[left]',
+                          offlineLock.locked ? 'left-3 bg-caution' : 'left-0.5 bg-muted-foreground'
+                        )}
+                      />
+                    </span>
+                  </button>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-0.5 @[430px]/shell:gap-1">
+                <div className="flex shrink-0 items-center gap-1 @[430px]/shell:gap-1.5">
                   <Select value={activeTheaterId} onValueChange={onSelectTheater}>
                     <SelectTrigger
                       size="sm"
-                      className="h-6.5 min-w-[66px] gap-1 px-1.5 text-[10.5px] @[430px]/shell:h-7 @[430px]/shell:min-w-[74px] @[430px]/shell:px-2 @[430px]/shell:text-[11px]"
-                      aria-label="切换当前查看剧场"
-                      title="切换当前查看剧场"
+                      className="min-w-[72px] gap-1 px-2"
+                      aria-label="切换战区"
+                      title="切换战区"
                     >
                       <SelectValue />
                     </SelectTrigger>
@@ -314,47 +311,46 @@ export function TabletShell({
                     </SelectContent>
                   </Select>
 
-                  <span className="mono hidden px-1 text-[11px] text-muted-foreground @[490px]/shell:inline">
+                  <span
+                    className="mono hidden px-1.5 text-sm font-bold text-foreground @[490px]/shell:inline"
+                    title="协调世界时 (Zulu)"
+                  >
                     {zuluTime}
                   </span>
 
-                  <Separator
-                    orientation="vertical"
-                    className="mx-0.5 hidden h-4 @[490px]/shell:block"
-                  />
+                  <Separator orientation="vertical" className="mx-0.5 hidden h-5 @[490px]/shell:block" />
 
                   <Button
                     variant="ghost"
-                    size="icon-xs"
-                    className="@[430px]/shell:size-7"
+                    size="icon-sm"
                     onClick={onOpenMobileModal}
-                    title="手机/平板扫码副屏连接"
-                    aria-label="手机或平板扫码副屏连接"
+                    title="用手机或平板扫码作为副屏"
+                    aria-label="用手机或平板扫码作为副屏"
                   >
-                    <Smartphone className="size-3.5" />
+                    <Smartphone className="size-4" />
                   </Button>
 
                   {isDesktopElectron && (
                     <>
                       <Button
                         variant={ghostMode ? 'secondary' : 'ghost'}
-                        size="icon-xs"
-                        className={cn('@[430px]/shell:size-7', ghostMode && 'text-sky-400')}
+                        size="icon-sm"
+                        className={cn(ghostMode && 'text-sel')}
                         onClick={() => window.efbDesktop?.toggleClickThrough()}
-                        title="鼠标穿透幽灵模式 (Alt+L)"
-                        aria-label="切换鼠标穿透幽灵模式"
+                        title="鼠标穿透 (Alt+L)"
+                        aria-label="切换鼠标穿透"
+                        aria-pressed={ghostMode}
                       >
-                        <EyeOff className="size-3.5" />
+                        <EyeOff className="size-4" />
                       </Button>
                       <Button
                         variant="ghost"
-                        size="icon-xs"
-                        className="@[430px]/shell:size-7"
+                        size="icon-sm"
                         onClick={() => window.efbDesktop?.hideWindow()}
-                        title="隐藏平板 (Alt+K 再次呼出)"
+                        title="隐藏平板 (Alt+K 再次显示)"
                         aria-label="隐藏平板窗口"
                       >
-                        <X className="size-3.5" />
+                        <X className="size-4" />
                       </Button>
                     </>
                   )}
@@ -370,7 +366,7 @@ export function TabletShell({
               {!isRugged && (
                 <nav
                   aria-label="主导航"
-                  className="z-30 grid h-13 shrink-0 grid-cols-4 border-t bg-card/95 pb-[env(safe-area-inset-bottom,0px)]"
+                  className="z-30 grid h-14 shrink-0 grid-cols-4 border-t bg-card pb-[env(safe-area-inset-bottom,0px)]"
                 >
                   {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
                     const active = activeTab === id;
@@ -379,20 +375,19 @@ export function TabletShell({
                         key={id}
                         type="button"
                         onClick={() => onSelectTab(id)}
+                        aria-current={active ? 'page' : undefined}
                         className={cn(
-                          'relative flex cursor-pointer flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors outline-none focus-visible:bg-accent/50',
-                          active
-                            ? 'text-foreground'
-                            : 'text-muted-foreground hover:bg-accent/30 hover:text-foreground/85'
+                          'relative flex cursor-pointer flex-col items-center justify-center gap-1 text-xs font-bold transition-colors outline-none focus-visible:bg-accent/50',
+                          active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
                         )}
                       >
                         {active && (
                           <span
-                            className="absolute top-0 right-[24%] left-[24%] h-0.5 rounded-b-full bg-foreground"
+                            className="absolute top-0 right-[30%] left-[30%] h-[3px] rounded-b-[2px] bg-sel"
                             aria-hidden="true"
                           />
                         )}
-                        <Icon className={cn('size-[18px]', active ? 'text-foreground' : 'text-muted-foreground')} />
+                        <Icon className={cn('size-5', active ? 'text-sel' : 'text-muted-foreground')} />
                         <span>{label}</span>
                       </button>
                     );
@@ -409,7 +404,7 @@ export function TabletShell({
                   aria-label="点击唤醒平板屏幕"
                 >
                   <span className="standby-clock mono">{zuluTime}</span>
-                  <span className="standby-hint mono">EFB STANDBY · 点击任意处或按 PWR 唤醒</span>
+                  <span className="standby-hint">待机中，点按屏幕或 PWR 键唤醒</span>
                 </button>
               )}
             </div>
@@ -420,16 +415,20 @@ export function TabletShell({
             <div className={cn('rugged-bottom-chin', isDesktopElectron && 'bezel-draggable')}>
               <span className="chin-strap-slot" aria-hidden="true" />
               <nav className="chin-hw-keys electron-no-drag" aria-label="平板底部实体导航键">
-                {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+                {NAV_ITEMS.map(({ id, label, code, icon: Icon }) => (
                   <button
                     key={id}
                     type="button"
                     className={cn('hw-softkey', activeTab === id && 'active')}
                     onClick={() => onSelectTab(id)}
+                    aria-current={activeTab === id ? 'page' : undefined}
                   >
                     <span className="hw-softkey-bar" aria-hidden="true" />
                     <Icon size={16} />
-                    <span>{label}</span>
+                    <span className="hw-softkey-label">
+                      {label}
+                      <span className="hw-softkey-code">{code}</span>
+                    </span>
                   </button>
                 ))}
               </nav>

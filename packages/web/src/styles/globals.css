@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fontsource/b612/400.css";
+@import "@fontsource/b612/700.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -32,64 +34,68 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
-  --font-sans: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
-  --font-mono: "Cascadia Mono", "Consolas", "SF Mono", ui-monospace, monospace;
+  --color-glass: var(--glass);
+  --color-raised: var(--raised);
+  --color-sel: var(--sel);
+  --color-route: var(--route);
+  --color-ok: var(--ok);
+  --color-caution: var(--caution);
+  --color-warn: var(--warn);
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  /* B612: the typeface Airbus drew for cockpit displays. CJK falls back to the system UI face. */
+  --font-sans: "B612", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-mono: "B612", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", ui-monospace, monospace;
 }
 
-/* Official shadcn/ui v4 Zinc OKLCH palette */
-:root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.141 0.005 285.823);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.141 0.005 285.823);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.141 0.005 285.823);
-  --primary: oklch(0.21 0.006 285.885);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
-  --accent: oklch(0.967 0.001 286.375);
-  --accent-foreground: oklch(0.21 0.006 285.885);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.705 0.015 286.067);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-}
-
+/* ==========================================================================
+   Viper EFB display palette
+   Colours follow cockpit display conventions rather than decoration:
+     white   data            cyan    ownship / pilot selection
+     magenta active route    green   normal / engaged
+     amber   caution         red     warning
+   ========================================================================== */
+:root,
 .dark {
-  --background: oklch(0.141 0.005 285.823);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.175 0.006 285.885);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.175 0.006 285.885);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.92 0.004 286.32);
-  --primary-foreground: oklch(0.21 0.006 285.885);
-  --secondary: oklch(0.25 0.006 286.033);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.24 0.006 286.033);
-  --muted-foreground: oklch(0.705 0.015 286.067);
-  --accent: oklch(0.265 0.006 286.033);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.552 0.016 285.938);
-  --chart-1: oklch(0.685 0.169 237.323);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
+  --radius: 0.375rem;
+
+  /* Display glass & surfaces */
+  --glass: #0d1418;
+  --background: #0d1418;
+  --foreground: #e8eff2;
+  --card: #131c21;
+  --card-foreground: #e8eff2;
+  --raised: #1a252b;
+  --popover: #172127;
+  --popover-foreground: #e8eff2;
+
+  /* Placard grays */
+  --primary: #e8eff2;
+  --primary-foreground: #0d1418;
+  --secondary: #1d2930;
+  --secondary-foreground: #e8eff2;
+  --muted: #18232a;
+  --muted-foreground: #8ea1ab;
+  --accent: #1f2c33;
+  --accent-foreground: #f3f7f9;
+  --border: #26343c;
+  --input: #2d3d46;
+  --ring: #34d6f5;
+
+  /* Avionics semantic colours */
+  --sel: #34d6f5;
+  --route: #f25cf0;
+  --ok: #4be38a;
+  --caution: #ffb224;
+  --warn: #ff5a52;
+  --destructive: #ff5a52;
+  --destructive-foreground: #0d1418;
+
+  --chart-1: #34d6f5;
+  --chart-2: #4be38a;
+  --chart-3: #ffb224;
+  --chart-4: #f25cf0;
+  --chart-5: #ff5a52;
 }
 
 @layer base {
@@ -117,7 +123,7 @@
   }
 }
 
-/* Subtle shadcn-style custom scrollbars */
+/* Thin scrollbars that sit on the display glass */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -128,12 +134,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: oklch(0.552 0.016 285.938 / 30%);
+  background: rgb(142 161 171 / 28%);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: oklch(0.705 0.015 286.067 / 48%);
+  background: rgb(142 161 171 / 50%);
 }
 
 /* Electron frameless window dragging */
@@ -149,16 +155,40 @@
   -webkit-app-region: no-drag;
 }
 
-/* Tabular mono numbers */
+/* Live numeric readouts. B612 draws equal-width digits, so values don't jitter while they
+   change, and punctuation stays narrow (a true monospace leaves gaps around "." and ":"). */
 .mono {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 
-/* MapLibre GL custom DOM marker styles (created dynamically by MapLibre) */
+/* Coordinates, paths and addresses: same face, digits aligned, selectable for copying */
+.coord {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Section heading used by every instrument panel: a short placard title, never shouted */
+.panel-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--foreground);
+}
+
+.panel {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+/* ==========================================================================
+   MapLibre DOM markers
+   Airfields are neutral (chart white), the route is magenta, ownship is cyan.
+   ========================================================================== */
 .ownship-marker {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -166,40 +196,51 @@
 }
 
 .airfield-dot {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 9999px;
-  background: #38bdf8;
-  border: 2px solid #09090b;
-  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.72);
+  background: var(--glass);
+  border: 2px solid #e8eff2;
+  box-shadow: 0 0 0 2px rgb(13 20 24 / 70%);
   cursor: pointer;
 }
 
 .airfield-dot.heli {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 1px;
   transform: rotate(45deg);
-  background: #f59e0b;
-  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.72);
+  border-color: #b9c7ce;
 }
 
 .airfield-label-wrap {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   cursor: pointer;
 }
 
 .airfield-tag {
   padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(9, 9, 11, 0.88);
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  color: #bae6fd;
-  font-size: 10px;
-  font-weight: 600;
+  border-radius: 3px;
+  background: rgb(13 20 24 / 82%);
+  color: #e8eff2;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
   white-space: nowrap;
+}
+
+.airfield-tag .af-tacan {
+  margin-left: 5px;
+  color: #8ea1ab;
+  font-weight: 400;
+}
+
+.airfield-label-wrap:hover .airfield-tag {
+  background: rgb(13 20 24 / 96%);
+  box-shadow: 0 0 0 1px #e8eff2;
 }
 
 .airfields-compact .airfield-minor .airfield-tag {
@@ -211,25 +252,100 @@
 }
 
 .airfields-compact .airfield-minor .airfield-dot {
-  width: 8px;
-  height: 8px;
-  opacity: 0.85;
+  width: 7px;
+  height: 7px;
+  border-width: 1.5px;
+}
+
+/* Steerpoints: magenta numbered diamonds. The active one is filled. */
+.stpt-marker {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.stpt-diamond {
+  width: 11px;
+  height: 11px;
+  transform: rotate(45deg);
+  border: 2px solid var(--route);
+  background: var(--glass);
+}
+
+.stpt-marker.is-active .stpt-diamond {
+  background: var(--route);
+  box-shadow: 0 0 0 3px rgb(242 92 240 / 28%);
+}
+
+.stpt-label {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgb(13 20 24 / 84%);
+  color: #f9b8f7;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.stpt-marker.is-active .stpt-label {
+  background: var(--route);
+  color: #1a0619;
 }
 
 .bullseye-marker {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   pointer-events: none;
 }
 
 .custom-mark-pin {
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: rgba(245, 158, 11, 0.94);
-  color: #161004;
-  font-size: 10px;
-  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px 1px 4px;
+  border-radius: 3px;
+  background: #e8eff2;
+  color: #0d1418;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 15px;
   white-space: nowrap;
   cursor: pointer;
-  border: 1px solid #fef3c7;
+  box-shadow: 0 0 0 2px rgb(13 20 24 / 70%);
+}
+
+.custom-mark-pin::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--caution);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+  }
+}
+
+/* MapLibre nautical scale bar, drawn as a chart scale rather than a browser widget */
+.maplibregl-ctrl-top-left .maplibregl-ctrl-scale {
+  margin: 10px 0 0 10px;
+  padding: 0 4px 1px;
+  border: 1.5px solid #e8eff2;
+  border-top: none;
+  background: rgb(13 20 24 / 72%);
+  color: #e8eff2;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
 }

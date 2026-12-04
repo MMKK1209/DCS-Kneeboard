@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   F16_STATION_LAYOUT,
   formatDurationHm,
@@ -5,12 +6,9 @@ import {
   type PayloadAndFuelState,
   type StationItem
 } from '@dcs-efb/shared';
-import { Flame, Fuel, Minus, Plus, ShieldAlert } from 'lucide-react';
+import { Minus, Plus } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Progress } from '@/components/ui/progress';
 
 interface F16StoresPanelProps {
   stores: PayloadAndFuelState | null;
@@ -32,50 +30,37 @@ const STATION_COORDS: Record<number, { x: number; y: number }> = {
   11: { x: 212, y: 92 }
 };
 
-function categoryColor(cat: StationItem['category'], selected: boolean): string {
-  if (selected) return '#f59e0b';
-  switch (cat) {
-    case 'aa':
-      return '#38bdf8';
-    case 'sead':
-      return '#f59e0b';
-    case 'ag':
-      return '#fb7185';
-    case 'tank':
-      return '#60a5fa';
-    case 'pod':
-      return '#22c55e';
-    default:
-      return '#52525b';
-  }
-}
+const CATEGORY_CODE: Record<StationItem['category'], string> = {
+  aa: 'A/A',
+  ag: 'A/G',
+  sead: 'SEAD',
+  tank: 'TANK',
+  pod: 'POD',
+  empty: ''
+};
 
-function categoryBorderClass(cat: StationItem['category']): string {
-  switch (cat) {
-    case 'aa':
-      return 'border-l-sky-400';
-    case 'sead':
-      return 'border-l-amber-400';
-    case 'ag':
-      return 'border-l-rose-400';
-    case 'tank':
-      return 'border-l-blue-400';
-    case 'pod':
-      return 'border-l-emerald-400';
-    default:
-      return 'border-l-zinc-700 opacity-60';
-  }
-}
+/** Reference capacity for the fuel scale: internal fuel plus a centerline and two wing tanks */
+const FUEL_SCALE_LBS = 12000;
+
+// Station symbol colours follow the display convention: white = loaded, gray = empty, cyan = selected
+const SYMBOL = {
+  loaded: '#e8eff2',
+  empty: '#4a5a62',
+  selected: '#34d6f5',
+  airframe: '#1a252b',
+  airframeEdge: '#3a4a53'
+};
 
 export function F16StoresPanel({ stores, bingoLbs, onChangeBingoLbs }: F16StoresPanelProps) {
   if (!stores) {
     return (
-      <div className="flex-1 overflow-y-auto p-3.5">
-        <Card className="py-10 text-center">
-          <CardContent className="text-xs text-muted-foreground">
-            正在等待 F-16C 挂载与燃油遥测数据…（若在联机服，请确认服务器允许自机导出）
-          </CardContent>
-        </Card>
+      <div className="flex flex-1 items-center justify-center p-6">
+        <div className="max-w-sm text-center">
+          <div className="panel-title">还没有收到挂载数据</div>
+          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+            进入 F-16C 座舱后会自动显示。联机时，服务器需要允许导出本机数据。
+          </p>
+        </div>
       </div>
     );
   }
@@ -83,261 +68,272 @@ export function F16StoresPanel({ stores, bingoLbs, onChangeBingoLbs }: F16Stores
   const internalLbs = Math.round(kgToLbs(stores.fuelInternalKg));
   const externalLbs = Math.round(kgToLbs(stores.fuelExternalKg));
   const totalLbs = internalLbs + externalLbs;
-  const maxRefLbs = 12000;
-  const fuelRatio = Math.min(100, (totalLbs / maxRefLbs) * 100);
+  const fuelPct = Math.min(100, (totalLbs / FUEL_SCALE_LBS) * 100);
+  const bingoPct = Math.min(100, (bingoLbs / FUEL_SCALE_LBS) * 100);
   const fuelFlowPph = Math.round(kgToLbs(stores.fuelFlowKgPerSec) * 3600);
   const playtimeSec =
     stores.fuelFlowKgPerSec > 0.02
       ? Math.round((stores.fuelInternalKg + stores.fuelExternalKg) / stores.fuelFlowKgPerSec)
       : null;
+  const aboveBingoLbs = totalLbs - bingoLbs;
+  const timeToBingoSec =
+    stores.fuelFlowKgPerSec > 0.02 && aboveBingoLbs > 0
+      ? Math.round(aboveBingoLbs / (kgToLbs(stores.fuelFlowKgPerSec)))
+      : null;
 
   const isBingo = totalLbs <= bingoLbs;
   const isCriticalFuel = totalLbs <= 1200;
-  const gunRatio = Math.min(100, (stores.cannonShells / Math.max(1, stores.cannonMaxShells)) * 100);
+  const fuelTone = isCriticalFuel ? 'text-warn' : isBingo ? 'text-caution' : 'text-foreground';
+  const fuelBar = isCriticalFuel ? 'bg-warn' : isBingo ? 'bg-caution' : 'bg-ok/85';
+
+  const selectedMeta = F16_STATION_LAYOUT.find((m) => m.stationIndex === stores.currentStation);
+  const selectedStation = stores.stations.find((s) => s.stationIndex === stores.currentStation);
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
-      <div className="grid grid-cols-1 gap-3 @[680px]/main:grid-cols-[1.25fr_0.9fr]">
-        {/* Left: Top-Down F-16CM Block 50 11-Station Diagram */}
-        <Card>
-          <CardHeader>
-            <CardTitle>F-16CM Block 50 挂载拓扑（SMS）</CardTitle>
-            <CardAction>
-              <Badge variant={stores.currentStation > 0 ? 'warning' : 'secondary'} className="mono">
-                {stores.currentStation > 0 ? `选中挂架 #${stores.currentStation}` : '未选中武器站'}
-              </Badge>
-            </CardAction>
-          </CardHeader>
+    <div className="min-h-0 flex-1 overflow-y-auto p-3 @[460px]/main:p-4">
+      <div className="grid grid-cols-1 gap-3 @[720px]/main:grid-cols-[1.2fr_1fr]">
+        {/* Stores: planform diagram + station list */}
+        <Panel
+          title="外挂"
+          aside={
+            selectedMeta && selectedStation ? (
+              <span className="text-xs font-bold text-sel">
+                已选 STA {selectedMeta.code} · {selectedStation.shortLabel}
+              </span>
+            ) : (
+              <span className="text-xs text-muted-foreground">未选择武器</span>
+            )
+          }
+        >
+          <svg viewBox="0 0 360 236" className="mx-auto block max-h-[250px] w-full" role="img" aria-label="F-16C 挂架示意图">
+            <g fill={SYMBOL.airframe} stroke={SYMBOL.airframeEdge} strokeWidth="1.3" strokeLinejoin="round">
+              <path d="M180 12 L192 52 L195 102 L195 186 L188 212 L172 212 L165 186 L165 102 L168 52 Z" />
+              <path d="M165 102 L34 148 L34 166 L165 162 Z" />
+              <path d="M195 102 L326 148 L326 166 L195 162 Z" />
+              <path d="M168 186 L112 212 L112 222 L168 208 Z" />
+              <path d="M192 186 L248 212 L248 222 L192 208 Z" />
+              <ellipse cx="180" cy="68" rx="7" ry="18" fill="#0d1418" />
+            </g>
 
-          <CardContent className="flex flex-col gap-3">
-            <svg viewBox="0 0 360 236" className="block max-h-[240px] w-full">
-              <g fill="#18181b" stroke="#3f3f46" strokeWidth="1.4">
-                <path d="M180 12 L192 52 L195 102 L195 186 L188 212 L172 212 L165 186 L165 102 L168 52 Z" />
-                <path d="M165 102 L34 148 L34 166 L165 162 Z" />
-                <path d="M195 102 L326 148 L326 166 L195 162 Z" />
-                <path d="M168 186 L112 212 L112 222 L168 208 Z" />
-                <path d="M192 186 L248 212 L248 222 L192 208 Z" />
-                <ellipse cx="180" cy="68" rx="7" ry="18" fill="#1e293b" stroke="#38bdf8" strokeOpacity="0.45" />
-              </g>
-
-              {stores.stations.map((st) => {
-                const pos = STATION_COORDS[st.stationIndex];
-                const meta = F16_STATION_LAYOUT.find((m) => m.stationIndex === st.stationIndex);
-                if (!pos || !meta) return null;
-                const col = categoryColor(st.category, st.isSelected);
-                return (
-                  <g key={st.stationIndex}>
-                    <circle
-                      cx={pos.x}
-                      cy={pos.y}
-                      r={st.isSelected ? 10 : 8}
-                      fill={st.category === 'empty' ? '#09090b' : '#18181b'}
-                      stroke={col}
-                      strokeWidth={st.isSelected ? 2.4 : 1.6}
-                    />
+            {stores.stations.map((st) => {
+              const pos = STATION_COORDS[st.stationIndex];
+              const meta = F16_STATION_LAYOUT.find((m) => m.stationIndex === st.stationIndex);
+              if (!pos || !meta) return null;
+              const empty = st.category === 'empty';
+              const col = st.isSelected ? SYMBOL.selected : empty ? SYMBOL.empty : SYMBOL.loaded;
+              return (
+                <g key={st.stationIndex} fontFamily="B612, sans-serif" fontWeight="700">
+                  {st.isSelected && (
+                    <circle cx={pos.x} cy={pos.y} r={13} fill="none" stroke={col} strokeOpacity="0.35" strokeWidth="3" />
+                  )}
+                  <circle
+                    cx={pos.x}
+                    cy={pos.y}
+                    r={9}
+                    fill={st.isSelected ? col : '#0d1418'}
+                    stroke={col}
+                    strokeWidth={empty ? 1.2 : 1.8}
+                    strokeDasharray={empty ? '2 2' : undefined}
+                  />
+                  <text
+                    x={pos.x}
+                    y={pos.y + 3.5}
+                    textAnchor="middle"
+                    fill={st.isSelected ? '#0d1418' : col}
+                    fontSize="9.5"
+                  >
+                    {meta.code}
+                  </text>
+                  {!empty && (
                     <text
                       x={pos.x}
-                      y={pos.y + 3.5}
+                      y={st.stationIndex >= 10 ? pos.y - 15 : pos.y + 23}
                       textAnchor="middle"
-                      fill={st.category === 'empty' ? '#71717a' : '#fafafa'}
-                      fontSize="9"
-                      fontWeight="700"
-                      fontFamily="Consolas, monospace"
+                      fill={col}
+                      fontSize="8.5"
                     >
-                      {meta.code}
+                      {st.count > 1 ? `${st.count}×` : ''}
+                      {st.shortLabel.slice(0, 8)}
                     </text>
-                    {st.category !== 'empty' && (
-                      <text
-                        x={pos.x}
-                        y={st.stationIndex >= 10 ? pos.y - 13 : pos.y + 21}
-                        textAnchor="middle"
-                        fill={col}
-                        fontSize="8"
-                        fontWeight="600"
-                        fontFamily="Consolas, monospace"
-                      >
-                        {st.count > 1 ? `${st.count}×` : ''}
-                        {st.shortLabel.slice(0, 8)}
-                      </text>
-                    )}
-                  </g>
-                );
-              })}
-            </svg>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
 
-            <div className="grid grid-cols-3 gap-1.5">
-              {stores.stations.map((st) => {
-                const meta = F16_STATION_LAYOUT.find((m) => m.stationIndex === st.stationIndex);
-                return (
-                  <div
-                    key={st.stationIndex}
+          <ol className="mt-3 grid grid-cols-1 border-t @[420px]/main:grid-cols-2 @[420px]/main:gap-x-5">
+            {stores.stations.map((st) => {
+              const meta = F16_STATION_LAYOUT.find((m) => m.stationIndex === st.stationIndex);
+              const empty = st.category === 'empty';
+              return (
+                <li
+                  key={st.stationIndex}
+                  className={cn(
+                    'flex h-9 items-center gap-2.5 border-b border-border/70 text-xs',
+                    st.isSelected && 'text-sel'
+                  )}
+                >
+                  <span
                     className={cn(
-                      'flex flex-col gap-0.5 rounded-lg border border-l-[3px] bg-background/70 px-2 py-1.5 transition-colors',
-                      categoryBorderClass(st.category),
-                      st.isSelected && 'border-amber-500/70 bg-amber-500/10'
+                      'mono w-7 shrink-0 font-bold',
+                      st.isSelected ? 'text-sel' : 'text-muted-foreground'
                     )}
                   >
-                    <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-                      <span className="mono font-semibold">STA {meta?.code}</span>
-                      <span className="truncate">{meta?.label}</span>
-                    </div>
-                    <div className="mono truncate text-xs font-semibold text-foreground">
-                      {st.category === 'empty'
-                        ? '—'
-                        : `${st.shortLabel}${st.count > 1 ? ` ×${st.count}` : ''}`}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
+                    {meta?.code}
+                  </span>
+                  <span
+                    className={cn(
+                      'min-w-0 flex-1 truncate font-bold',
+                      empty && 'font-normal text-muted-foreground/60'
+                    )}
+                  >
+                    {empty ? '空' : `${st.shortLabel}${st.count > 1 ? ` ×${st.count}` : ''}`}
+                  </span>
+                  <span className="shrink-0 text-2xs text-muted-foreground">
+                    {CATEGORY_CODE[st.category] || meta?.label}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        </Panel>
 
-        {/* Right: Fuel (LBS) + Bingo + Gun + Countermeasures */}
         <div className="flex flex-col gap-3">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-1.5">
-                <Fuel className="size-4 text-sky-400" />
-                燃油与留空续航（LBS）
-              </CardTitle>
-              {isBingo && (
-                <CardAction>
-                  <Badge variant={isCriticalFuel ? 'danger' : 'warning'}>
-                    {isCriticalFuel ? '油量危急' : 'BINGO 返航'}
-                  </Badge>
-                </CardAction>
-              )}
-            </CardHeader>
-
-            <CardContent className="flex flex-col gap-3">
-              <div className="flex items-baseline justify-between gap-2">
-                <div>
-                  <div
-                    className={cn(
-                      'mono text-[28px] leading-none font-bold tracking-tight',
-                      isCriticalFuel
-                        ? 'text-red-400'
-                        : isBingo
-                          ? 'text-amber-400'
-                          : 'text-foreground'
-                    )}
-                  >
-                    {totalLbs.toLocaleString()}
-                  </div>
-                  <div className="mt-1 text-[11px] text-muted-foreground">总剩余油量 (LBS)</div>
-                </div>
-                <div className="text-right">
-                  <div className="mono text-[22px] leading-none font-bold text-sky-400">
-                    {formatDurationHm(playtimeSec)}
-                  </div>
-                  <div className="mt-1 text-[11px] text-muted-foreground">预计续航 PLAYTIME</div>
-                </div>
-              </div>
-
-              <Progress
-                value={fuelRatio}
-                indicatorClassName={
-                  isCriticalFuel ? 'bg-red-500' : isBingo ? 'bg-amber-500' : 'bg-sky-400'
-                }
-              />
-
-              <div className="grid grid-cols-2 gap-1.5">
-                <div className="rounded-lg border bg-background/60 px-2.5 py-2">
-                  <div className="text-[10px] text-muted-foreground">内油 INTERNAL</div>
-                  <div className="mono mt-0.5 text-xs font-semibold">{internalLbs.toLocaleString()} LBS</div>
-                </div>
-                <div className="rounded-lg border bg-background/60 px-2.5 py-2">
-                  <div className="text-[10px] text-muted-foreground">外油 EXTERNAL</div>
-                  <div className="mono mt-0.5 text-xs font-semibold">{externalLbs.toLocaleString()} LBS</div>
-                </div>
-                <div className="rounded-lg border bg-background/60 px-2.5 py-2">
-                  <div className="text-[10px] text-muted-foreground">瞬时油耗 FF</div>
-                  <div className="mono mt-0.5 text-xs font-semibold">{fuelFlowPph.toLocaleString()} PPH</div>
-                </div>
-                <div className="rounded-lg border bg-background/60 px-2.5 py-2">
-                  <div className="text-[10px] text-muted-foreground">BINGO 警戒线</div>
-                  <div className="mt-1 flex items-center justify-between gap-1">
-                    <Button
-                      variant="outline"
-                      size="icon-xs"
-                      className="size-5"
-                      onClick={() => onChangeBingoLbs(bingoLbs - 200)}
-                      aria-label="降低 Bingo 告警油量"
-                    >
-                      <Minus className="size-3" />
-                    </Button>
-                    <span className="mono text-xs font-bold text-amber-400">{bingoLbs}</span>
-                    <Button
-                      variant="outline"
-                      size="icon-xs"
-                      className="size-5"
-                      onClick={() => onChangeBingoLbs(bingoLbs + 200)}
-                      aria-label="提高 Bingo 告警油量"
-                    >
-                      <Plus className="size-3" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-1.5">
-                <Flame className="size-4 text-amber-400" />
-                M61A1 20mm 机炮
-              </CardTitle>
-              <CardAction>
-                <span className="mono text-sm font-bold">
-                  {stores.cannonShells} / {stores.cannonMaxShells}
+          {/* Fuel: total on the left, endurance on the right, bingo drawn onto the gauge */}
+          <Panel
+            title="燃油"
+            aside={
+              isBingo ? (
+                <span
+                  className={cn(
+                    'rounded-[3px] px-1.5 py-0.5 text-xs font-bold',
+                    isCriticalFuel ? 'bg-warn text-glass' : 'bg-caution text-glass'
+                  )}
+                >
+                  {isCriticalFuel ? '油量危急' : 'BINGO'}
                 </span>
-              </CardAction>
-            </CardHeader>
-            <CardContent>
-              <Progress
-                value={gunRatio}
-                indicatorClassName={stores.cannonShells < 100 ? 'bg-amber-500' : 'bg-emerald-500'}
-              />
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-1.5">
-                <ShieldAlert className="size-4 text-emerald-400" />
-                电子对抗 CMDS 余量
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 gap-1.5">
-                <div className="rounded-lg border bg-background/60 px-2.5 py-2">
-                  <div className="text-[10px] text-muted-foreground">箔条 CHAFF</div>
-                  <div
-                    className={cn(
-                      'mono mt-0.5 text-[22px] leading-tight font-bold',
-                      stores.chaff <= 10 ? 'text-red-400' : 'text-sky-400'
-                    )}
-                  >
-                    {stores.chaff}
-                  </div>
+              ) : (
+                <span className="text-xs text-muted-foreground">单位 LBS</span>
+              )
+            }
+          >
+            <div className="flex items-end justify-between gap-3">
+              <div>
+                <div className={cn('mono text-[40px] leading-none font-bold', fuelTone)}>
+                  {totalLbs.toLocaleString()}
                 </div>
-                <div className="rounded-lg border bg-background/60 px-2.5 py-2">
-                  <div className="text-[10px] text-muted-foreground">热焰弹 FLARE</div>
-                  <div
-                    className={cn(
-                      'mono mt-0.5 text-[22px] leading-tight font-bold',
-                      stores.flare <= 10 ? 'text-red-400' : 'text-amber-400'
-                    )}
-                  >
-                    {stores.flare}
-                  </div>
+                <div className="mt-1.5 text-xs text-muted-foreground">总油量</div>
+              </div>
+              <div className="text-right">
+                <div className="mono text-2xl leading-none font-bold">{formatDurationHm(playtimeSec)}</div>
+                <div className="mt-1.5 text-xs text-muted-foreground">按当前油耗可飞</div>
+              </div>
+            </div>
+
+            <div className="relative mt-4 mb-6">
+              <div className="h-2.5 overflow-hidden rounded-[2px] bg-muted">
+                <div className={cn('h-full transition-[width] duration-500', fuelBar)} style={{ width: `${fuelPct}%` }} />
+              </div>
+              <div
+                className="absolute -top-1 -bottom-1 w-0.5 bg-caution"
+                style={{ left: `calc(${bingoPct}% - 1px)` }}
+                aria-hidden="true"
+              />
+              <span
+                className="absolute top-4 -translate-x-1/2 text-2xs font-bold whitespace-nowrap text-caution"
+                style={{ left: `${bingoPct}%` }}
+              >
+                BINGO
+              </span>
+            </div>
+
+            <dl className="grid grid-cols-3 gap-3 border-t pt-3">
+              <Readout label="机内" value={internalLbs.toLocaleString()} />
+              <Readout label="副油箱" value={externalLbs.toLocaleString()} />
+              <Readout label="油耗 PPH" value={fuelFlowPph.toLocaleString()} />
+            </dl>
+
+            <div className="mt-3 flex items-center justify-between gap-3 rounded-[5px] border bg-glass px-3 py-2">
+              <div>
+                <div className="text-xs font-bold">Bingo 油量</div>
+                <div className="mt-0.5 text-2xs text-muted-foreground">
+                  {timeToBingoSec !== null ? `约 ${formatDurationHm(timeToBingoSec)} 后到达` : isBingo ? '已低于 Bingo' : '油耗过低，无法估算'}
                 </div>
               </div>
-            </CardContent>
-          </Card>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-9"
+                  onClick={() => onChangeBingoLbs(bingoLbs - 200)}
+                  aria-label="Bingo 减少 200 磅"
+                >
+                  <Minus className="size-4" />
+                </Button>
+                <span className="mono w-16 text-center text-lg font-bold text-caution">{bingoLbs.toLocaleString()}</span>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="size-9"
+                  onClick={() => onChangeBingoLbs(bingoLbs + 200)}
+                  aria-label="Bingo 增加 200 磅"
+                >
+                  <Plus className="size-4" />
+                </Button>
+              </div>
+            </div>
+          </Panel>
+
+          {/* Expendables: one row, three gauges */}
+          <Panel title="消耗品">
+            <div className="grid grid-cols-3 gap-4">
+              <Expendable
+                label="机炮"
+                value={stores.cannonShells}
+                max={stores.cannonMaxShells}
+                low={stores.cannonShells < 100}
+              />
+              <Expendable label="箔条" value={stores.chaff} max={Math.max(60, stores.chaff)} low={stores.chaff <= 10} />
+              <Expendable label="红外弹" value={stores.flare} max={Math.max(60, stores.flare)} low={stores.flare <= 10} />
+            </div>
+          </Panel>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function Panel({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="panel p-3.5">
+      <header className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="panel-title">{title}</h2>
+        {aside}
+      </header>
+      {children}
+    </section>
+  );
+}
+
+function Readout({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-2xs text-muted-foreground">{label}</dt>
+      <dd className="mono mt-0.5 truncate text-base font-bold">{value}</dd>
+    </div>
+  );
+}
+
+function Expendable({ label, value, max, low }: { label: string; value: number; max: number; low: boolean }) {
+  const pct = Math.min(100, (value / Math.max(1, max)) * 100);
+  return (
+    <div className="min-w-0">
+      <div className="flex items-baseline justify-between gap-1">
+        <span className="text-xs text-muted-foreground">{label}</span>
+        <span className={cn('mono text-xl leading-none font-bold', low ? 'text-warn' : 'text-foreground')}>{value}</span>
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-[2px] bg-muted">
+        <div className={cn('h-full', low ? 'bg-warn' : 'bg-foreground/45')} style={{ width: `${pct}%` }} />
       </div>
     </div>
   );

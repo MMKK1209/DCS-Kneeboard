@@ -4,7 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const badgeVariants = cva(
-  'inline-flex items-center justify-center rounded-md border px-2 py-0.5 text-[11px] font-medium w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] transition-[color,box-shadow] overflow-hidden',
+  'inline-flex items-center justify-center rounded-[3px] border px-1.5 py-0.5 text-2xs font-bold w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] transition-[color,box-shadow] overflow-hidden',
   {
     variants: {
       variant: {
@@ -13,10 +13,10 @@ const badgeVariants = cva(
         destructive:
           'border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60',
         outline: 'text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
-        success: 'border-emerald-500/30 bg-emerald-500/12 text-emerald-400',
-        info: 'border-sky-500/35 bg-sky-500/12 text-sky-300',
-        warning: 'border-amber-500/35 bg-amber-500/14 text-amber-400',
-        danger: 'border-red-500/35 bg-red-500/14 text-red-400'
+        success: 'border-ok/35 bg-ok/10 text-ok',
+        info: 'border-sel/35 bg-sel/10 text-sel',
+        warning: 'border-caution/40 bg-caution/12 text-caution',
+        danger: 'border-warn/45 bg-warn/14 text-warn'
       }
     },
     defaultVariants: {

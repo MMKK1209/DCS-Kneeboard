@@ -68,7 +68,7 @@ export function MobileConnectModal({
     QRCode.toCanvas(canvasEl, selectedUrl, {
       width: 204,
       margin: 2,
-      color: { dark: '#09090b', light: '#fafafa' }
+      color: { dark: '#0d1418', light: '#e8eff2' }
     }).catch(() => {});
   }, [open, canvasEl, selectedUrl]);
 
@@ -94,19 +94,19 @@ export function MobileConnectModal({
       <DialogContent>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Smartphone className="size-4 text-sky-400" />
-            连接手机 / 平板副屏
+            <Smartphone className="size-4 text-muted-foreground" />
+            用手机或平板作为副屏
           </DialogTitle>
           <DialogDescription>
             {backendOnline
-              ? '确保手机与电脑处于同一局域网 Wi-Fi，扫码即可自动全屏运行无线电子膝板；若无法打开请检查 Windows 防火墙是否放行 8420 端口。'
-              : '当前后端服务未启动，扫码地址为占位演示地址。待后端服务监听 0.0.0.0:8420 后，这里会自动显示你的真实局域网 IP。'}
+              ? '手机和电脑连同一个 Wi-Fi，扫码即可打开。打不开时，请在 Windows 防火墙中放行 8420 端口。'
+              : '后端未运行，下面是示例地址。后端启动后会显示这台电脑的实际局域网地址。'}
           </DialogDescription>
         </DialogHeader>
 
         <div className="flex justify-center py-1">
-          <div className="rounded-xl border bg-zinc-50 p-2 shadow-xs">
-            <canvas ref={canvasRefCallback} className="block rounded-md" />
+          <div className="rounded-[6px] bg-[#e8eff2] p-2.5">
+            <canvas ref={canvasRefCallback} className="block" />
           </div>
         </div>
 
@@ -118,7 +118,7 @@ export function MobileConnectModal({
             <SelectContent>
               {networkInfo.urls.map((u) => (
                 <SelectItem key={u} value={u}>
-                  <span className="mono">{u}</span>
+                  <span className="coord">{u}</span>
                 </SelectItem>
               ))}
             </SelectContent>
@@ -132,7 +132,7 @@ export function MobileConnectModal({
               type="text"
               readOnly
               aria-label="无线副屏完整访问地址"
-              className={copyState === 'manual' ? 'mono border-amber-500/60 text-sky-300' : 'mono text-sky-300'}
+              className={copyState === 'manual' ? 'coord border-caution/60' : 'coord'}
               value={selectedUrl}
               onFocus={(e) => selectTextElement(e.currentTarget, selectedUrl.length)}
               onClick={(e) => selectTextElement(e.currentTarget, selectedUrl.length)}
@@ -145,9 +145,9 @@ export function MobileConnectModal({
           {copyState === 'manual' && (
             <div
               role="status"
-              className="rounded-md border border-amber-500/35 bg-amber-500/12 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-300 select-text"
+              className="text-xs leading-relaxed text-caution select-text"
             >
-              当前浏览器限制自动复制，已选中完整地址，请长按或按 Ctrl+C 手动复制。
+              无法写入剪贴板。地址已选中，按 Ctrl+C 或长按复制。
             </div>
           )}
         </div>

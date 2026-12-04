@@ -64,8 +64,6 @@ export function App() {
       connection={client.snapshot.connection}
       offlineLock={client.snapshot.offlineLock}
       backendOnline={client.backendOnline}
-      demoAirborne={client.demoAirborne}
-      onToggleDemoAirborne={client.toggleDemoAirborne}
       theaters={client.theaters}
       activeTheaterId={activeTheater.id}
       onSelectTheater={client.setActiveTheaterId}
@@ -80,6 +78,8 @@ export function App() {
           offlineLock={client.snapshot.offlineLock}
           offlinePackOnly={client.mapPackCatalog.offlinePackOnly}
           backendOnline={client.backendOnline}
+          demoAirborne={client.demoAirborne}
+          onToggleDemoAirborne={client.toggleDemoAirborne}
           ownship={client.snapshot.ownship}
           route={client.snapshot.route}
           bullseye={client.snapshot.bullseye}

@@ -442,6 +442,10 @@ export function buildMapStyle(
     'heading-vector': {
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [] }
+    },
+    'range-rings': {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] }
     }
   };
 
@@ -455,7 +459,7 @@ export function buildMapStyle(
       paint: {
         'background-color':
           layerMode === 'hsd'
-            ? '#0c1219'
+            ? '#0d1418'
             : activePack?.schema === 'protomaps'
               ? '#071320'
               : isDarkVector
@@ -579,7 +583,7 @@ export function buildMapStyle(
       paint: {
         'line-color':
           layerMode === 'hsd'
-            ? '#1e2c3c'
+            ? '#1d2b33'
             : layerMode === 'dark'
               ? 'rgba(148, 163, 184, 0.16)'
               : 'rgba(148, 163, 184, 0.22)',
@@ -592,19 +596,40 @@ export function buildMapStyle(
       type: 'line',
       source: 'theater-bounds',
       paint: {
-        'line-color': 'rgba(56, 189, 248, 0.42)',
-        'line-width': 1.5,
+        'line-color': 'rgba(232, 239, 242, 0.22)',
+        'line-width': 1.2,
         'line-dasharray': [6, 4]
+      }
+    },
+    {
+      id: 'range-rings-line',
+      type: 'line',
+      source: 'range-rings',
+      paint: {
+        'line-color': 'rgba(232, 239, 242, 0.32)',
+        'line-width': 1,
+        'line-dasharray': [2, 3]
+      }
+    },
+    {
+      // Dark casing under the magenta line keeps it readable on satellite imagery
+      id: 'route-line-casing',
+      type: 'line',
+      source: 'mission-route',
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: {
+        'line-color': 'rgba(13, 20, 24, 0.75)',
+        'line-width': 5.5
       }
     },
     {
       id: 'route-line',
       type: 'line',
       source: 'mission-route',
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
       paint: {
-        'line-color': '#38bdf8',
-        'line-width': 2.2,
-        'line-dasharray': [5, 3]
+        'line-color': '#f25cf0',
+        'line-width': 2.6
       }
     },
     {
@@ -612,9 +637,9 @@ export function buildMapStyle(
       type: 'line',
       source: 'heading-vector',
       paint: {
-        'line-color': '#38bdf8',
-        'line-width': 1.6,
-        'line-opacity': 0.78
+        'line-color': '#34d6f5',
+        'line-width': 1.8,
+        'line-opacity': 0.85
       }
     }
   );

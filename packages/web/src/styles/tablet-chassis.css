@@ -10,7 +10,7 @@
   --chassis-bevel-light: rgba(255, 255, 255, 0.14);
   --chassis-bevel-dark: rgba(0, 0, 0, 0.72);
   --chassis-rail-w: 14px;
-  --chassis-cyan: #38bdf8;
+  --chassis-cyan: #34d6f5;
 }
 
 body.standalone-browser {
@@ -346,7 +346,7 @@ body.standalone-browser {
 .hw-led.led-cyan {
   background: #38bdf8;
   box-shadow:
-    0 0 6px rgba(56, 189, 248, 0.85),
+    0 0 6px rgba(52, 214, 245, 0.85),
     0 0 2px rgba(186, 230, 253, 0.9),
     0 0 0 1px rgba(255, 255, 255, 0.08);
 }
@@ -486,7 +486,7 @@ body.standalone-browser {
 .side-hw-key.active-cyan .side-key-cap {
   box-shadow:
     inset -2px 0 0 #38bdf8,
-    0 0 8px rgba(56, 189, 248, 0.45),
+    0 0 8px rgba(52, 214, 245, 0.45),
     2px 2px 5px rgba(0, 0, 0, 0.55);
 }
 
@@ -600,9 +600,8 @@ body.standalone-browser {
 }
 
 .standby-hint {
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  color: #52525b;
+  font-size: 12px;
+  color: #56656d;
 }
 
 /* ==========================================================================
@@ -705,19 +704,40 @@ body.standalone-browser {
 }
 
 .hw-softkey.active {
-  background: linear-gradient(180deg, #212936 0%, #151a22 70%, #10141a 100%);
-  border-color: rgba(56, 189, 248, 0.55);
-  color: #e0f2fe;
+  background: linear-gradient(180deg, #1d2a31 0%, #141d22 70%, #0f161a 100%);
+  border-color: rgba(52, 214, 245, 0.55);
+  color: #f3f7f9;
+}
+
+.hw-softkey-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.hw-softkey-code {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  color: #6f828c;
+}
+
+.hw-softkey.active .hw-softkey-code {
+  color: var(--chassis-cyan);
 }
 
 .hw-softkey.active svg {
   color: var(--chassis-cyan);
-  filter: drop-shadow(0 0 4px rgba(56, 189, 248, 0.5));
+  filter: drop-shadow(0 0 4px rgba(52, 214, 245, 0.5));
 }
 
 .hw-softkey.active .hw-softkey-bar {
   background: var(--chassis-cyan);
-  box-shadow: 0 0 7px rgba(56, 189, 248, 0.9);
+  box-shadow: 0 0 7px rgba(52, 214, 245, 0.9);
 }
 
 /* ==========================================================================
@@ -767,8 +787,8 @@ body.standalone-browser {
     padding: 4px 18px 5px 18px;
   }
 
-  .hw-softkey {
-    font-size: 9.5px;
+  .hw-softkey-code {
+    display: none;
   }
 }
 

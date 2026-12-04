@@ -13,7 +13,7 @@ function Progress({
   return (
     <ProgressPrimitive.Root
       data-slot="progress"
-      className={cn('bg-primary/20 relative h-2 w-full overflow-hidden rounded-full', className)}
+      className={cn('bg-muted relative h-1.5 w-full overflow-hidden rounded-[2px]', className)}
       {...props}
     >
       <ProgressPrimitive.Indicator

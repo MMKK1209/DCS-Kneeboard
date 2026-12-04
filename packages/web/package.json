@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@dcs-efb/shared": "*",
+    "@fontsource/b612": "^5.3.0",
     "@radix-ui/react-checkbox": "^1.4.1",
     "@radix-ui/react-collapsible": "^1.2.1",
     "@radix-ui/react-dialog": "^1.3.1",
