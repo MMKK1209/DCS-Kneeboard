@@ -4,6 +4,7 @@ import {
   normalizeF16Stations,
   type CacheCoverageReport,
   type ChecklistDocument,
+  type DcsObjectOverlay,
   type EfbSnapshot,
   type LibraryCatalog,
   type NetworkInfo,
@@ -11,6 +12,8 @@ import {
   type PayloadAndFuelState,
   type WaypointItem
 } from '@dcs-efb/shared';
+
+export const EMPTY_WORLD_OBJECTS: DcsObjectOverlay = { scope: 'inactive', objects: [] };
 
 export const BUILTIN_F16_CHECKLIST: ChecklistDocument = {
   id: 'f16c-block50',
@@ -196,6 +199,7 @@ export function createInitialDemoSnapshot(theaterId = 'Caucasus', airborne = fal
         updatedAt: Date.now()
       }
     ],
+    worldObjects: EMPTY_WORLD_OBJECTS,
     prefetch: null
   };
 }

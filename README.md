@@ -10,6 +10,12 @@ DCS World F-16C 电子飞行包，提供实时移动地图、机载状态、交�
 
 实时数据通过本机 UDP `42069` 传输。手机或平板可在同一局域网内扫描 EFB 二维码访问本机端口 `8420`。安装后使用 EFB 无需 Node.js、云端账号或 API Key。当前桌面端是置顶窗口，鼠标焦点由 Windows 管理。
 
+## DCS 对象图层
+
+移动地图会显示 DCS 获准导出的模拟单位。更新 EFB 后，请在系统托盘重新安装 DCS 遥测脚本并重启 DCS。
+
+多人任务开启 **Allow object export** 后，EFB 同时检查 DCS 提供的 F10 地图权限。`All` 显示全阵营单位，`Allies Only` 只显示当前玩家阵营的单位。仅本机、仅地图、战争迷雾、扩展规则和无法确认权限的任务会隐藏对象图层。切换任务、断开服务器或更换阵营时，EFB 会清除旧对象。手机副屏同步显示同一份数据。
+
 ## 离线地图和资料
 
 安装版默认启用纯离线包模式，随包提供高加索和西奈的 Z6–Z11 矢量底图。地图源自 [Protomaps Basemap](https://docs.protomaps.com/basemaps/downloads) 的 [Source Cooperative 数据集](https://source.coop/protomaps/openstreetmap/v4.pmtiles)，截取区域后分发。地图数据 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)，属于 [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/) 下的 Produced Work。

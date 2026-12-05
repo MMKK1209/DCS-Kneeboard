@@ -16,6 +16,8 @@ import {
   type BoundingBox,
   type BullseyePoint,
   type DcsConnectionState,
+  type DcsObjectOverlay,
+  type DcsWorldObject,
   type MapZoomBounds,
   type OfflineLockState,
   type OfflineMapPack,
@@ -46,12 +48,13 @@ import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/componen
 import { Input } from '@/components/ui/input';
 
 interface InspectedPoint {
-  kind: 'airfield' | 'marker' | 'point';
+  kind: 'airfield' | 'marker' | 'point' | 'world-object';
   title: string;
   lat: number;
   lon: number;
   airfield?: AirfieldInfo;
   marker?: TacticalEntityMarker;
+  worldObject?: DcsWorldObject;
 }
 
 interface MovingMapProps {
@@ -64,6 +67,7 @@ interface MovingMapProps {
   route: WaypointItem[];
   bullseye: BullseyePoint | null;
   markers: TacticalEntityMarker[];
+  worldObjects: DcsObjectOverlay;
   activePacksByLayer: Partial<Record<TileSourceId, OfflineMapPack>>;
   activeOverlaysByLayer: Partial<Record<TileSourceId, OfflineMapPack[]>>;
   onAddMarker: (marker: Omit<TacticalEntityMarker, 'id' | 'updatedAt'>) => void;
@@ -81,6 +85,14 @@ function ensurePmtilesProtocol() {
 }
 
 const ZOOM_LIMIT_EPSILON = 0.01;
+const WORLD_OBJECT_SCOPE_LABELS: Record<Exclude<DcsObjectOverlay['scope'], 'inactive'>, string> = {
+  all: '全部对象',
+  allies: '仅友军',
+  export_disabled: '服务器已禁用对象导出',
+  visibility_restricted: '当前 F10 规则限制对象显示',
+  visibility_unknown: '服务器可见范围未确认',
+  unavailable: 'DCS 对象数据暂不可用'
+};
 
 function formatZoomLevel(zoom: number): string {
   return `Z${Number.isInteger(zoom) ? zoom : zoom.toFixed(1)}`;
@@ -125,6 +137,7 @@ export function MovingMap({
   route,
   bullseye,
   markers,
+  worldObjects,
   activePacksByLayer,
   activeOverlaysByLayer,
   onAddMarker,
@@ -155,6 +168,7 @@ export function MovingMap({
   const userPickedLayerRef = useRef(false);
   const [followMode, setFollowMode] = useState<'north-up' | 'track-up' | 'free'>('north-up');
   const [showAirfields, setShowAirfields] = useState(true);
+  const [showWorldObjects, setShowWorldObjects] = useState(true);
   const activePack: OfflineMapPack | null =
     layerMode === 'hsd' ? null : (activePacksByLayer[layerMode] ?? null);
   const activeOverlays: OfflineMapPack[] =
@@ -199,7 +213,17 @@ export function MovingMap({
   const [atMaxZoom, setAtMaxZoom] = useState(
     () => clampMapZoom(theater.defaultZoom, zoomBounds) >= zoomBounds.maxZoom - ZOOM_LIMIT_EPSILON
   );
-  const [inspected, setInspected] = useState<InspectedPoint | null>(null);
+  const [selection, setInspected] = useState<InspectedPoint | { objectId: string } | null>(null);
+  const selectedWorldObject = selection && 'objectId' in selection && showWorldObjects
+    ? worldObjects.objects.find(object => object.id === selection.objectId)
+    : undefined;
+  const inspected = useMemo<InspectedPoint | null>(() => {
+    if (selectedWorldObject) {
+      return { kind: 'world-object', title: selectedWorldObject.name, lat: selectedWorldObject.lat,
+        lon: selectedWorldObject.lon, worldObject: selectedWorldObject };
+    }
+    return selection && !('objectId' in selection) ? selection : null;
+  }, [selection, selectedWorldObject]);
   const [dedCopyState, setDedCopyState] = useState<'idle' | 'copied' | 'manual'>('idle');
   const dedInputRef = useRef<HTMLInputElement | null>(null);
   const dedCopyTimerRef = useRef<number | null>(null);
@@ -288,6 +312,14 @@ export function MovingMap({
     resizeObserver?.observe(mapDivRef.current);
 
     map.on('click', (e) => {
+      if (map.getLayer('world-object-points')) {
+        const [object] = map.queryRenderedFeatures(e.point, { layers: ['world-object-points'] });
+        const objectId = object?.properties?.objectId;
+        if (typeof objectId === 'string') {
+          setInspected({ objectId });
+          return;
+        }
+      }
       setInspected({
         kind: 'point',
         title: '临时航点 / 测距点',
@@ -397,6 +429,26 @@ export function MovingMap({
       airfieldMarkersRef.current.push(marker);
     }
   }, [theater.airfields, showAirfields]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const features = showWorldObjects ? worldObjects.objects.map(object => ({
+      type: 'Feature' as const,
+      properties: { objectId: object.id, coalition: object.coalition ?? -1 },
+      geometry: { type: 'Point' as const, coordinates: [object.lon, object.lat] }
+    })) : [];
+    const updateWorldSource = () => {
+      map.getSource<maplibregl.GeoJSONSource>('world-objects')?.setData({ type: 'FeatureCollection', features });
+    };
+    updateWorldSource();
+    map.on('style.load', updateWorldSource);
+    return () => { map.off('style.load', updateWorldSource); };
+  }, [showWorldObjects, worldObjects.objects, layerMode, theater.bbox, activePackKey]);
+
+  useEffect(() => {
+    if (selection && 'objectId' in selection && !selectedWorldObject) setInspected(null);
+  }, [selection, selectedWorldObject]);
 
   // Render Mission Route Steerpoints
   useEffect(() => {
@@ -746,6 +798,22 @@ export function MovingMap({
         </Button>
       </div>
 
+      {worldObjects.scope !== 'inactive' && (
+        <div className="absolute right-2.5 bottom-14 z-16 rounded-lg border bg-background/90 shadow-md backdrop-blur-md">
+          {worldObjects.scope === 'all' || worldObjects.scope === 'allies' ? (
+            <Button variant="ghost" size="sm" aria-pressed={showWorldObjects}
+              onClick={() => setShowWorldObjects(show => !show)}
+              className={cn('h-7 text-[11px]', showWorldObjects && 'text-sky-400')}>
+              {WORLD_OBJECT_SCOPE_LABELS[worldObjects.scope]} · {worldObjects.objects.length}
+            </Button>
+          ) : (
+            <p role="status" className="px-2.5 py-1.5 text-[11px] text-muted-foreground">
+              {WORLD_OBJECT_SCOPE_LABELS[worldObjects.scope]}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Bottom-Right Map Layer Switcher */}
       <div className="absolute right-2.5 bottom-3 z-16 flex items-center gap-0.5 rounded-lg border bg-background/90 p-1 shadow-md backdrop-blur-md">
         {(
@@ -836,6 +904,16 @@ export function MovingMap({
           </CardHeader>
 
           <CardContent className="flex flex-col gap-2.5 px-3">
+            {inspected.worldObject && (
+              <p className="text-xs text-muted-foreground">
+                {inspected.worldObject.coalition === 1 ? '红方' : inspected.worldObject.coalition === 2 ? '蓝方'
+                  : inspected.worldObject.coalition === 0 ? '中立' : '阵营未知'}
+                {inspected.worldObject.altMeters !== undefined &&
+                  ` · ${Math.round(metersToFeet(inspected.worldObject.altMeters)).toLocaleString()} ft MSL`}
+                {inspected.worldObject.headingTrueDeg !== undefined &&
+                  ` · ${String(Math.round(inspected.worldObject.headingTrueDeg) % 360).padStart(3, '0')}° 真航向`}
+              </p>
+            )}
             <div className="rounded-lg border border-sky-500/35 bg-background/90 p-2.5">
               <div className="mb-1 flex items-center justify-between gap-2">
                 <span className="text-[10px] font-semibold text-sky-400">
@@ -952,7 +1030,7 @@ export function MovingMap({
                   删除标点
                 </Button>
               )}
-              <Button
+              {inspected.kind !== 'world-object' && <Button
                 variant="outline"
                 size="sm"
                 onClick={() => {
@@ -962,7 +1040,7 @@ export function MovingMap({
               >
                 <Target className="size-3.5" />
                 设为 Bullseye
-              </Button>
+              </Button>}
             </div>
           </CardContent>
         </Card>

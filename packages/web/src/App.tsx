@@ -84,6 +84,7 @@ export function App() {
           route={client.snapshot.route}
           bullseye={client.snapshot.bullseye}
           markers={client.snapshot.markers}
+          worldObjects={client.snapshot.worldObjects}
           activePacksByLayer={activePacksByLayer}
           activeOverlaysByLayer={activeOverlaysByLayer}
           onAddMarker={client.addMarker}

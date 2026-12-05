@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { BUILTIN_THEATERS, classifyWeapon, normalizeF16Stations } from '@dcs-efb/shared';
-import type { DcsConnectionState, EfbConfig, EfbSnapshot, PrefetchProgress, ServerWsMessage } from '@dcs-efb/shared';
+import type { DcsConnectionState, DcsObjectScope, DcsWorldObject, EfbConfig, EfbSnapshot,
+  PrefetchProgress, ServerWsMessage } from '@dcs-efb/shared';
 import { number, object, point } from './http-files.js';
-import type { UdpPacket } from './udp-receiver.js';
+import type { UdpPacket, WorldObjectsPacket } from './udp-receiver.js';
 
 export interface StateExtension {
   onPacket?(packet: UdpPacket): void;
@@ -18,6 +19,10 @@ export class StateHub {
   private landedSince: number | undefined;
   private lastTelemetryAt: number | undefined;
   private restricted = false;
+  private worldObjectSequence = -1;
+  private worldObjectCoalition: WorldObjectsPacket['coalition'];
+  private worldObjectsAt: number | undefined;
+  private pendingWorldObjects: { parts: number; chunks: Map<number, DcsWorldObject[]> } | undefined;
 
   constructor(config: EfbConfig['flight'], private readonly sim = false, private readonly now = Date.now) {
     this.state = {
@@ -27,7 +32,7 @@ export class StateHub {
         reason: 'GROUND_ONLINE', updatedAt: now() },
       ownship: null, stores: null, route: [],
       bullseye: BUILTIN_THEATERS.find(theater => theater.id === config.defaultTheater)?.defaultBullseye ?? null,
-      bingoLbs: config.defaultBingoLbs, markers: [], prefetch: null
+      bingoLbs: config.defaultBingoLbs, markers: [], worldObjects: { scope: 'inactive', objects: [] }, prefetch: null
     };
   }
 
@@ -110,7 +115,47 @@ export class StateHub {
     this.resetTelemetryTiming();
   }
 
+  private setWorldObjects(scope: DcsObjectScope, objects: DcsWorldObject[] = []): void {
+    const current = this.state.worldObjects;
+    if (current.scope === scope && current.objects.length === 0 && objects.length === 0) return;
+    this.state.worldObjects = { scope, objects };
+    this.publish({ type: 'world_objects', payload: this.state.worldObjects });
+  }
+
+  private clearWorldObjects(): void {
+    this.pendingWorldObjects = undefined;
+    this.worldObjectsAt = undefined;
+    this.worldObjectCoalition = undefined;
+    this.setWorldObjects('inactive');
+  }
+
+  private receiveWorldObjects(packet: WorldObjectsPacket): void {
+    const { sequence, scope, coalition, part, parts, objects } = packet;
+    if (sequence < this.worldObjectSequence) return;
+    if (sequence > this.worldObjectSequence) {
+      this.worldObjectSequence = sequence;
+      if (scope !== this.state.worldObjects.scope || coalition !== this.worldObjectCoalition) {
+        this.setWorldObjects(scope);
+        this.worldObjectCoalition = coalition;
+        this.worldObjectsAt = scope === 'inactive' ? undefined : this.now();
+      }
+      this.pendingWorldObjects = { parts, chunks: new Map() };
+    }
+    const pending = this.pendingWorldObjects;
+    if (!pending || pending.parts !== parts || scope !== this.state.worldObjects.scope
+      || coalition !== this.worldObjectCoalition) return;
+    pending.chunks.set(part, objects);
+    if (pending.chunks.size !== parts) return;
+
+    this.pendingWorldObjects = undefined;
+    this.worldObjectsAt = scope === 'inactive' ? undefined : this.now();
+    this.setWorldObjects(scope, Array.from(pending.chunks.values()).flat());
+  }
+
   checkTimeout(): void {
+    if (this.worldObjectsAt !== undefined && this.now() - this.worldObjectsAt > 3000) {
+      this.clearWorldObjects();
+    }
     const connection = this.state.connection;
     if (connection.status === 'DISCONNECTED' || connection.lastPacketAt === null
       || this.now() - connection.lastPacketAt <= 3000) return;
@@ -123,12 +168,17 @@ export class StateHub {
 
   receive(packet: UdpPacket): void {
     this.checkTimeout();
+    if (packet.kind === 'world_objects') {
+      this.receiveWorldObjects(packet);
+      return;
+    }
     const now = this.now();
     const previous = this.state.connection;
     const connection: DcsConnectionState = { ...previous, lastPacketAt: now };
     let fullUpdate = false;
     if (packet.kind === 'status') {
       if (packet.theater && packet.theater !== connection.theater) {
+        this.clearWorldObjects();
         connection.theater = packet.theater;
         this.state.bullseye = BUILTIN_THEATERS.find(theater => theater.id === packet.theater)?.defaultBullseye ?? null;
         fullUpdate = true;
@@ -148,6 +198,7 @@ export class StateHub {
         this.clearFlight();
       }
       if (packet.missionRunning === false) {
+        this.clearWorldObjects();
         connection.ownshipAllowed = false;
         this.restricted = false;
       }

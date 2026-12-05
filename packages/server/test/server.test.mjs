@@ -26,6 +26,11 @@ const stores = { kind: 'stores', timestamp: 0, currentStation: 3, cannonShells: 
   stations: [{ stationIndex: 11, weaponName: 'HTS', count: 1 }, { stationIndex: 10, weaponName: 'AAQ-28', count: 1 }] };
 const route = { kind: 'route', waypoints: [{ index: 1, lat: 42, lon: 42, altMeters: 3000, isActive: true }] };
 const status = { kind: 'status', ownshipAllowed: false, missionRunning: true, theater: 'Sinai' };
+const blue = { id: '2', name: 'Blue object', coalition: 2, lat: 42, lon: 42 };
+const red = { id: '1', name: 'Red object', coalition: 1, lat: 41, lon: 41 };
+const worldFrame = (sequence, scope, objects = [], extra = {}) => ({
+  kind: 'world_objects', sequence, scope, part: 1, parts: 1, objects, ...extra
+});
 const post = data => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
 const patch = data => ({ ...post(data), method: 'PATCH' });
 const mvtTile = Buffer.from('1a200a05776174657212121803220e0900001a804000008040ff3f000f2880207802', 'hex');
@@ -95,8 +100,8 @@ function connect(server) {
   return { ws, messages, wait: (predicate, ms) => eventually(() => messages.find(predicate), ms) };
 }
 
-test('parses all four UDP kinds and rejects malformed packets', () => {
-  for (const packet of [sample, stores, route, status]) {
+test('parses UDP packet kinds and rejects malformed packets', () => {
+  for (const packet of [sample, stores, route, status, worldFrame(1, 'all', [red, blue])]) {
     assert.deepEqual(parsePacket(Buffer.from(JSON.stringify(packet))), packet);
   }
   for (const packet of ['{', '[]', 'null', '{"kind":"alien"}', '{"kind":"telemetry","lat":1}',
@@ -105,6 +110,70 @@ test('parses all four UDP kinds and rejects malformed packets', () => {
     assert.equal(parsePacket(Buffer.from(packet)), null);
   }
   assert.equal(parsePacket(Buffer.from([0xc3, 0x28])), null);
+  for (const packet of [worldFrame(1, 'allies', [red], { coalition: 2 }), worldFrame(1, 'export_disabled', [blue]),
+    worldFrame(1, 'allies'), worldFrame(1, 'all', [blue], { part: 2 })]) {
+    assert.equal(parsePacket(Buffer.from(JSON.stringify(packet))), null);
+  }
+});
+
+test('world objects assemble complete frames and clear on a scope or coalition change, timeout and mission exit', () => {
+  let now = 0;
+  const hub = new StateHub(flight, false, () => now);
+  const overlay = () => hub.snapshot.worldObjects;
+  hub.receive(worldFrame(1, 'all', [blue], { part: 2, parts: 2 }));
+  assert.deepEqual(overlay(), { scope: 'all', objects: [] });
+  hub.receive(worldFrame(1, 'all', [red], { parts: 2 }));
+  assert.deepEqual(new Set(overlay().objects), new Set([red, blue]));
+
+  hub.receive(worldFrame(2, 'allies', [blue], { coalition: 2 }));
+  assert.deepEqual(overlay(), { scope: 'allies', objects: [blue] });
+  hub.receive(worldFrame(3, 'allies', [red], { coalition: 1, parts: 2 }));
+  assert.deepEqual(overlay(), { scope: 'allies', objects: [] });
+  hub.receive(worldFrame(3, 'allies', [], { coalition: 1, part: 2, parts: 2 }));
+  assert.deepEqual(overlay(), { scope: 'allies', objects: [red] });
+
+  hub.receive(worldFrame(4, 'export_disabled'));
+  hub.receive(worldFrame(3, 'all', [red, blue]));
+  assert.deepEqual(overlay(), { scope: 'export_disabled', objects: [] });
+  hub.receive(worldFrame(5, 'all', [red, blue]));
+  now = 3001;
+  hub.checkTimeout();
+  assert.deepEqual(overlay(), { scope: 'inactive', objects: [] });
+
+  hub.receive(worldFrame(6, 'all', [red, blue]));
+  hub.receive({ kind: 'status', missionRunning: false });
+  hub.receive(worldFrame(6, 'all', [red, blue]));
+  assert.deepEqual(overlay(), { scope: 'inactive', objects: [] });
+});
+
+test('object scope and positions reach active WebSocket clients and only permitted positions enter a reconnect snapshot', async t => {
+  const { server } = await fixture(t);
+  const desktop = connect(server);
+  const phone = connect(server);
+  t.after(() => { desktop.ws.terminate(); phone.ws.terminate(); });
+  await Promise.all([desktop, phone].map(client => client.wait(message => message.type === 'snapshot')));
+  const udp = createSocket('udp4');
+  t.after(() => udp.close());
+  const send = packet => new Promise((resolve, reject) => {
+    udp.send(JSON.stringify(packet), server.udpPort, '127.0.0.1', error => error ? reject(error) : resolve());
+  });
+  await send(status);
+  await send(worldFrame(1, 'all', [blue, red]));
+  await Promise.all([desktop, phone].map(async client => {
+    const update = await client.wait(message => message.type === 'world_objects' && message.payload.objects.length === 2);
+    assert.deepEqual(update.payload, { scope: 'all', objects: [blue, red] });
+  }));
+  assert.equal(server.hub.snapshot.connection.status, 'MP_RESTRICTED');
+
+  await send(worldFrame(2, 'allies', [blue], { coalition: 2 }));
+  await phone.wait(message => message.type === 'world_objects' && message.payload.objects.length === 1);
+  const reconnected = connect(server);
+  t.after(() => reconnected.ws.terminate());
+  const { payload } = await reconnected.wait(message => message.type === 'snapshot');
+  assert.deepEqual(payload.worldObjects, { scope: 'allies', objects: [blue] });
+  await send(worldFrame(3, 'inactive'));
+  await Promise.all([desktop, phone, reconnected].map(client =>
+    client.wait(message => message.type === 'world_objects' && message.payload.scope === 'inactive')));
 });
 
 test('UDP recovers after invalid datagrams and publishes normalized F-16 data and restriction', async t => {
