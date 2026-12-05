@@ -25,7 +25,8 @@ import {
   createInitialDemoSnapshot,
   DEMO_COVERAGE,
   DEMO_LIBRARY,
-  DEMO_NETWORK_INFO
+  DEMO_NETWORK_INFO,
+  EMPTY_WORLD_OBJECTS
 } from '../data/demoFlight';
 
 export interface EfbClientApi {
@@ -212,6 +213,7 @@ export function useEfbClient(): EfbClientApi {
       };
 
       ws.onmessage = (event) => {
+        if (disposed || wsRef.current !== ws) return;
         try {
           const msg = JSON.parse(String(event.data)) as ServerWsMessage;
           setSnapshot((prev) => {
@@ -220,7 +222,7 @@ export function useEfbClient(): EfbClientApi {
                 if (msg.payload.connection.theater) {
                   setActiveTheaterIdState(msg.payload.connection.theater);
                 }
-                return msg.payload;
+                return { ...msg.payload, worldObjects: msg.payload.worldObjects ?? EMPTY_WORLD_OBJECTS };
               case 'telemetry':
                 return { ...prev, ownship: msg.payload };
               case 'stores':
@@ -236,6 +238,8 @@ export function useEfbClient(): EfbClientApi {
                 return { ...prev, prefetch: msg.payload };
               case 'markers':
                 return { ...prev, markers: msg.payload };
+              case 'world_objects':
+                return { ...prev, worldObjects: msg.payload };
               case 'connection_status':
                 if (msg.payload.theater) {
                   setActiveTheaterIdState(msg.payload.theater);
@@ -251,14 +255,14 @@ export function useEfbClient(): EfbClientApi {
       };
 
       ws.onclose = () => {
+        if (disposed || wsRef.current !== ws) return;
         wsRef.current = null;
         if (backendOnlineRef.current) {
           backendOnlineRef.current = false;
           setBackendOnline(false);
         }
-        if (!disposed) {
-          reconnectTimer = window.setTimeout(connect, 4000);
-        }
+        setSnapshot(prev => ({ ...prev, worldObjects: EMPTY_WORLD_OBJECTS }));
+        reconnectTimer = window.setTimeout(connect, 4000);
       };
 
       ws.onerror = () => {

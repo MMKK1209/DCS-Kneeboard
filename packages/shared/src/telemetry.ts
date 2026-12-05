@@ -78,6 +78,24 @@ export interface BullseyePoint {
   label?: string;
 }
 
+export type DcsObjectScope = 'inactive' | 'all' | 'allies' | 'export_disabled' | 'visibility_restricted'
+  | 'visibility_unknown' | 'unavailable';
+
+export interface DcsWorldObject {
+  id: string;
+  name: string;
+  coalition?: 0 | 1 | 2;
+  lat: number;
+  lon: number;
+  altMeters?: number;
+  headingTrueDeg?: number;
+}
+
+export interface DcsObjectOverlay {
+  scope: DcsObjectScope;
+  objects: DcsWorldObject[];
+}
+
 /** Reserved for Phase 2 Squadron Datalink & Radio/Trigger Intel plugins */
 export interface TacticalEntityMarker {
   id: string;
@@ -235,6 +253,7 @@ export interface EfbSnapshot {
   bullseye: BullseyePoint | null;
   bingoLbs: number;
   markers: TacticalEntityMarker[];
+  worldObjects: DcsObjectOverlay;
   prefetch: PrefetchProgress | null;
 }
 
@@ -246,6 +265,7 @@ export type ServerWsMessage =
   | { type: 'offline_lock'; payload: OfflineLockState }
   | { type: 'prefetch_progress'; payload: PrefetchProgress }
   | { type: 'markers'; payload: TacticalEntityMarker[] }
+  | { type: 'world_objects'; payload: DcsObjectOverlay }
   | { type: 'connection_status'; payload: DcsConnectionState };
 
 export type ClientWsMessage =

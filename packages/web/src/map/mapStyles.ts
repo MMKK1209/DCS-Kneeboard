@@ -442,6 +442,10 @@ export function buildMapStyle(
     'heading-vector': {
       type: 'geojson',
       data: { type: 'FeatureCollection', features: [] }
+    },
+    'world-objects': {
+      type: 'geojson',
+      data: { type: 'FeatureCollection', features: [] }
     }
   };
 
@@ -605,6 +609,17 @@ export function buildMapStyle(
         'line-color': '#38bdf8',
         'line-width': 2.2,
         'line-dasharray': [5, 3]
+      }
+    },
+    {
+      id: 'world-object-points',
+      type: 'circle',
+      source: 'world-objects',
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 3, 11, 6],
+        'circle-color': ['match', ['get', 'coalition'], 1, '#f87171', 2, '#60a5fa', '#e2e8f0'],
+        'circle-stroke-color': '#0f172a',
+        'circle-stroke-width': 1.5
       }
     },
     {
